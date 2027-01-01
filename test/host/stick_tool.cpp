@@ -51,7 +51,7 @@ int main(int argc, char **argv) {
     disks.poll();
     const auto s = disks.gotek();
     if (!s) { std::puts("no report"); return 0; }
-    std::printf("version %s mcu %s track %u side %u%s%s%s%s error %u\n", s->version.c_str(), s->mcu.c_str(), s->track,
+    std::printf("version %s chip %s track %u side %u%s%s%s%s error %u\n", s->version.c_str(), s->chip.c_str(), s->track,
                 s->side, s->selected ? " selected" : "", s->writing ? " writing" : "",
                 s->direct_access ? " direct-access" : "", s->ejected ? " ejected" : "", s->error);
     std::fputs(to_ff_cfg(s->settings).c_str(), stdout);

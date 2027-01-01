@@ -78,7 +78,7 @@ def full_state():
     if network['mode'] == 'setup' and joined and time.time() - joined > 2:
         network.update({'mode': 'connected'} if network['name'] == 'HomeNet' else {'error': 'The password is wrong.'})
     return {'version': versions['igotek'], 'board': 'jc3248', 'screen': True, 'style': style, 'uptime': 600, 'card': 'ready', 'usb': live, 'cover': drive['current'] + 1 if drive['folder'] == '/Games' else 0, 'drive': drive, 'network': network,
-            'gotek': {'connected': live and time.time() > away, 'version': versions['gotek'], 'track': int(time.time()) % 80, 'side': 0, 'selected': True,
+            'gotek': {'connected': live and time.time() > away, 'version': versions['gotek'], 'chip': 'AT32F415', 'track': int(time.time()) % 80, 'side': 0, 'selected': True,
                       'writing': False, 'ejected': False, 'error': 0, 'uptime': 300, 'reset': 'power', 'settings': options},
             'update': update_state()}
 

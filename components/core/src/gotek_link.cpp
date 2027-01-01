@@ -58,7 +58,9 @@ std::optional<GotekStatus> parse_link_file(std::string_view content, const std::
     if (!text("reload").empty()) s.reload = yes("reload");
     s.error = (uint8_t)number("error");
     s.version = text("version");
-    s.mcu = text("mcu");
+    s.chip = text("chip");
+    // Older ones only tell which firmware they need
+    if (s.chip.empty() && !text("mcu").empty()) s.chip = text("mcu") == "at32f435" ? "AT32F435" : "STM32F105 or AT32F415";
     s.uptime = number("uptime");
     s.reset = text("reset");
     s.settings_from = number("settings");

@@ -383,7 +383,23 @@ static void test_reload() {
     CHECK(s.plug_in_again() && !has("AUTOUPDTCFG") && has("UPD"));
 }
 
+// Ours says which chip it runs on. Before, it only said which firmware it needs
+static void test_chip() {
+    const auto chip = [](const std::string &lines) {
+        std::string file = new_link_file();
+        const std::string report = "report = 1\nversion = 1\n" + lines;
+        const auto s = parse_link_file(file.replace(512, report.size(), report));
+        CHECK(s);
+        return s->chip;
+    };
+    CHECK(chip("mcu = stm32f105\nchip = AT32F415\n") == "AT32F415");
+    CHECK(chip("mcu = stm32f105\n") == "STM32F105 or AT32F415");
+    CHECK(chip("mcu = at32f435\n") == "AT32F435");
+    CHECK(chip("").empty());
+}
+
 int main(int argc, char **argv) {
+    test_chip();
     test_service();
     test_reload();
     test_eject();

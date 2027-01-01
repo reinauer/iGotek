@@ -596,7 +596,7 @@ for (const n of ['library', 'gotek', 'device']) $('show-' + n).onclick = () => p
 async function about() {
   const s = await (await call('state')).json(), rows = {
     Version: s.version, Board: s.board, 'Wi-Fi': s.network.name, Address: `${s.network.host}.local or ${s.network.address}`,
-    Gotek: s.gotek ? 'FlashFloppy ' + s.gotek.version + (s.gotek.connected ? '' : ', not connected') : s.usb ? 'Another FlashFloppy. Only ours tells its version' : s.drive.current < 0 ? 'Not known while the drive is empty' : 'Not connected', Running: `${Math.floor(s.uptime / 60)} minutes`}
+    Gotek: s.gotek ? 'FlashFloppy ' + s.gotek.version + (s.gotek.chip ? ` (${s.gotek.chip})` : '') + (s.gotek.connected ? '' : ', not connected') : s.usb ? 'Another FlashFloppy. Only ours tells its version' : s.drive.current < 0 ? 'Not known while the drive is empty' : 'Not connected', Running: `${Math.floor(s.uptime / 60)} minutes`}
   if (s.gotek && s.gotek.connected && s.gotek.reset)
     rows['Gotek started'] = `${Math.floor(s.gotek.uptime / 60)} minutes ago, ${{power: 'power switched on', software: 'by itself'}[s.gotek.reset] || 'reset'}`
   showUpdates(s)

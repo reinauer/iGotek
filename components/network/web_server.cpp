@@ -178,6 +178,7 @@ Json state_json() {
         cJSON *g = cJSON_AddObjectToObject(j.get(), "gotek");
         add(g, "connected", v.usb_connected && v.gotek->connected);
         add(g, "version", v.gotek->version);
+        add(g, "chip", v.gotek->chip);
         add(g, "reports", (double)v.gotek->sequence);
         add(g, "track", (double)v.gotek->track);
         add(g, "side", (double)v.gotek->side);

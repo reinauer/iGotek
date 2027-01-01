@@ -36,7 +36,7 @@ struct GotekStatus {
     std::optional<bool> reload;
     uint8_t error = 0;         // the Gotek has stopped and shows an error
     std::string version;       // of FlashFloppy
-    std::string mcu;           // stm32f105 (or AT32F415), at32f435
+    std::string chip;          // STM32F105, AT32F415, AT32F435
     uint32_t uptime = 0;       // seconds since it started
     std::string reset;         // why it started: power, software, other
 
