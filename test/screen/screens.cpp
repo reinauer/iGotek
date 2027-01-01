@@ -149,6 +149,7 @@ int main(int argc, char **argv) {
     v.drive = {};
     for (int i = 1; i <= 11; i++) v.drive.disks.push_back(monkey + std::to_string(i) + " of 11).adf");
     v.drive.current = 1;
+    v.library.drive_path = v.library.drive_folder + "/" + v.drive.disks[1];
     GotekStatus g;
     g.track = 40, g.side = 1, g.selected = true;
     v.gotek = g;
