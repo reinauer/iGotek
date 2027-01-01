@@ -71,6 +71,27 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF
 THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE."""
 
+def debian(path, wanted):
+    """Licences from a list of files with theirs, in Debian's format. Each once, with those
+    who hold the copyright of the files that are wanted"""
+    holders, licences = {}, {}
+    for part in re.split(r'\n\s*\n(?=\S)', text(path)):
+        entry = {k: v.strip('\n') for k, v in re.findall(r'^([A-Za-z-]+):[ ]*((?:.*)(?:\n[ \t].*)*)', part, re.M)}
+        if 'Files' in entry:
+            if any(wanted(f) for f in entry['Files'].split()):
+                mine = holders.setdefault(entry['License'].split()[0], {})
+                mine.update(dict.fromkeys(l.strip() for l in entry.get('Copyright', '').splitlines() if l.strip(' .')))
+        elif 'License' in entry:
+            name, _, licence = entry['License'].partition('\n')
+            licences[name.strip()] = re.sub(r'^ ?\.?$|^ ', '', licence, flags=re.M)
+    return '\n\n'.join('\n'.join('Copyright: ' + h for h in mine) + '\n\n' + licences[name] for name, mine in holders.items())
+
+
+def in_picolibc(file):
+    """Its library for our chip, without tests and other processors"""
+    return file == '*' or re.match(r'newlib/lib[cm]/(?!.*test)(?!machine/(?!xtensa))', file)
+
+
 lvgl = modules / 'lvgl__lvgl'
 PARTS = [
     ('Used by iGotek', None),
@@ -82,7 +103,7 @@ PARTS = [
     ('wpa_supplicant', text(libraries / 'wpa_supplicant/README')),
     ('FreeBSD net80211, in the Wi-Fi libraries', NET80211),
     ('http_parser', text(libraries / 'http_parser/LICENSE.txt')),
-    ('cJSON', text(libraries / 'json/cJSON/LICENSE')),
+    ('cJSON', text(modules / 'espressif__cjson/cJSON/LICENSE')),
     ('FatFs, in ESP-IDF', header(libraries / 'fatfs/src/ff.h')),
     ('TLSF, in ESP-IDF', TLSF),
     ('Xtensa HAL', header(libraries / 'xtensa/include/xtensa/hal.h')),
@@ -97,7 +118,8 @@ PARTS = [
      'This Font Software is licensed under the SIL Open Font License, Version 1.1, which is above.'),
     ('Gotek-Touchscreen-interface: the start-up commands of the JC3248 screen',
      text(ROOT / 'components/screen/LICENSE.Gotek-Touchscreen-interface')),
-    ('Newlib', text(libraries / 'newlib/COPYING.NEWLIB')),
+    ('Picolibc', debian(libraries / 'esp_libc/COPYING.picolibc', in_picolibc)),
+    ('Newlib, parts of which are in Picolibc', text(libraries / 'esp_libc/COPYING.NEWLIB')),
     ('Used by FlashFloppy, the update for the Gotek', None),
     ('FlashFloppy', text(flashfloppy / 'COPYING')),
     ('CMSIS, in FlashFloppy', header(flashfloppy / 'src/usb/stm32_usbh_msc/inc/core_cm3.h')),
