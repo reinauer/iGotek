@@ -100,6 +100,10 @@ public:
     // then, but the Amiga does not see a disk
     using SaveLastDisk = std::function<void(const std::string &path, bool ejected)>;
     void remember(std::string last_disk, bool ejected, SaveLastDisk save);
+    // For when there is no other: this one comes to the stick as ejected. Some Amigas
+    // take a drive for absent when the Gotek has no stick
+    using MakeDisk = std::function<std::shared_ptr<ImageStore>()>;
+    void set_spare_disk(std::string name, MakeDisk make);
     // Every second or so
     void check_card();
     // As often as possible. True if there is more to do right now
@@ -147,6 +151,7 @@ private:
     // What the view says about the disk in the drive. now: even if it is the same as before
     void show_disk(bool now);
     void show_empty();
+    void insert_spare_disk();
     void insert_from_set(int number);
     // What to do when the Amiga has finished writing: insert this
     void wait_for(const std::string &path, int number, const std::string &name);
@@ -163,6 +168,8 @@ private:
     std::unique_ptr<NewFile> copy_;    // the original that is being copied
     std::string waiting_path_;         // of the disk that goes in after writing, or
     int waiting_number_ = -1;          // its number in the set
+    std::string spare_name_;
+    MakeDisk make_spare_;
     std::string last_disk_;
     bool last_ejected_ = false;
     std::vector<std::string> favorites_, recent_;

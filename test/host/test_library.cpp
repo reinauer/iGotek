@@ -455,6 +455,46 @@ static void test_ejected_before(FakeCard &card) {
     }
 }
 
+// The Gotek keeps its stick though there is no disk for it
+static void test_spare_disk(FakeCard &card) {
+    card.files["/Games/One.adf"] = std::make_shared<Bytes>(901120, 0x55);
+    card.files["/spare"] = std::make_shared<Bytes>(901120, 0x66);
+    const auto make = [&] { return card.open("/spare"); };
+    for (const std::string last : {"", "/Not/here.adf", "/Games/One.adf"}) {
+        const bool here = last == "/Games/One.adf";
+        card.state = Card::State::kReady;
+        Link link;
+        DiskService disks(link);
+        Library lib(card, disks);
+        std::string saved = "-";
+        lib.remember(last, false, [&](const std::string &p, bool e) { saved = p + (e ? " ejected" : ""); });
+        const auto spare = [&] {
+            while (lib.poll()) {}
+            std::string all(disks.sector_count() * 512, 0);
+            return !all.empty() && disks.state().current < 0 && lib.view().error.empty() && !lib.view().disk_from_card &&
+                   disks.read(0, (uint8_t *)all.data(), disks.sector_count()) && all.find(std::string("Spare.adf\\EJ") + '\0') != all.npos;
+        };
+        lib.check_card();
+        CHECK((disks.sector_count() != 0) == here);
+        lib.set_spare_disk("Spare.adf", make);
+        CHECK(here ? disks.state().current == 0 : spare());
+        // The card comes out, and back in
+        card.state = Card::State::kMissing;
+        lib.check_card();
+        CHECK(spare());
+        card.state = Card::State::kReady;
+        lib.check_card();
+        CHECK(here ? disks.state().disks == std::vector<std::string>{"One.adf"} : spare());
+        CHECK(saved == "-");       // it still knows the disk from the card
+        lib.insert("/Games/One.adf");
+        CHECK(disks.state().current == 0 && saved == (here ? "-" : "/Games/One.adf"));
+        // Before a restart the stick stays out
+        lib.prepare_restart();
+        lib.check_card();
+        CHECK(!disks.sector_count());
+    }
+}
+
 // The Gotek takes the disk out while the stick stays plugged in
 static void test_eject() {
     Link link;
@@ -564,6 +604,7 @@ static void test_eject() {
     lib.eject();
     CHECK(link.plugged_out && disks.sector_count() == 0 && saved == "/Games/One.adf ejected");
     test_ejected_before(card);
+    test_spare_disk(card);
 }
 
 static void test_lists_and_search() {

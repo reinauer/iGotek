@@ -211,6 +211,7 @@ void Library::check_card() {
         put_in(std::string(last_disk_), last_ejected_);
         update([](LibraryView &v) { v.error.clear(); });  // may be another card
     }
+    insert_spare_disk();
 }
 
 bool Library::list(const std::string &path, std::vector<CardEntry> &out) {
@@ -362,6 +363,17 @@ bool Library::insert_other(const std::string &name, std::shared_ptr<ImageStore> 
     loaded_.clear();
     show_empty();
     return true;
+}
+
+void Library::set_spare_disk(std::string name, MakeDisk make) {
+    spare_name_ = std::move(name);
+    make_spare_ = std::move(make);
+    insert_spare_disk();
+}
+
+void Library::insert_spare_disk() {
+    if (!make_spare_ || disks_.sector_count()) return;
+    if (auto disk = make_spare_()) insert_other(spare_name_, std::move(disk), true);
 }
 
 void Library::remember(std::string last_disk, bool ejected, SaveLastDisk save) {

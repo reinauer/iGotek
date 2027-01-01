@@ -211,15 +211,20 @@ extern "C" void app_main() {
     };
     // Without a card there is a freshly formatted disk to try things with. It
     // keeps what the Amiga writes until the power goes.
-    [[maybe_unused]] const auto insert_test_disk = [](bool ejected) {
+    [[maybe_unused]] constexpr const char *kTestDisk = "iGotek test disk.adf";
+    [[maybe_unused]] const auto get_test_disk = [] {
         if (!test_disk) test_disk = make_test_disk();
-        if (test_disk) library.insert_other("iGotek test disk.adf", test_disk, ejected);
+        return test_disk;
+    };
+    [[maybe_unused]] const auto insert_test_disk = [=](bool ejected) {
+        if (get_test_disk()) library.insert_other(kTestDisk, test_disk, ejected);
     };
     // Before the screen, which takes a second: The Amiga looks for its drive soon
     // after power-on, and a Gotek without a disk may not count as one
     library.check_card();
 #if CONFIG_IGOTEK_SD_CARD
     if (library.view().card != igotek::Card::State::kReady) insert_test_disk(ejected);
+    library.set_spare_disk(kTestDisk, get_test_disk);
 #else
     if (!kept.load()) kept.make_blank();
     if (const auto k = kept.view(); k.problem == igotek::KeptDiskView::Problem::kNoMemory)
