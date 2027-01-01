@@ -1,0 +1,656 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iGotek</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; background: #aaa; color: #000; font: 16px/1.4 system-ui, sans-serif }
+header { padding: 12px max(5vw, 16px); display: flex; flex-wrap: wrap; gap: 4px 24px; align-items: center; justify-content: space-between; background: #68b }
+header, button, .button { box-shadow: inset 1px 1px #fff, inset -1px -1px #000 }
+#brand { display: flex; align-items: center; gap: 12px }
+#brand b { font-size: 20px }
+#which { display: block; font-weight: 600; overflow-wrap: anywhere }
+nav { display: flex; gap: 8px }
+nav button { background: none; box-shadow: none }
+nav button[aria-current=true] { text-decoration: underline; text-underline-offset: 6px }
+a.button { text-decoration: none }
+button, .button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 18px; border: 0; background: #aaa; color: #000; font: inherit; font-weight: 600; cursor: pointer }
+button:active { box-shadow: inset 1px 1px #000, inset -1px -1px #fff }
+button:disabled { color: #555; cursor: default }
+:focus-visible { outline: 2px solid #000; outline-offset: 2px }
+input[type=file] { position: absolute; opacity: 0; width: 1px; height: 1px }
+main, #drive { padding: 24px max(5vw, 16px) }
+#drive { display: flex; flex-wrap: wrap; gap: 16px 32px; align-items: center; border-bottom: 1px solid #000; box-shadow: 0 1px #fff }
+#drive > div:first-of-type { flex: 1 1 180px; min-width: 0 }
+#cover { flex: none; max-width: min(160px, 30vw); height: 120px; object-fit: contain }
+h1 { margin: 0; font-size: clamp(28px, 5vw, 52px); line-height: 1.1; overflow-wrap: anywhere }
+h2 { margin: 0; font-size: 22px; overflow-wrap: anywhere }
+h3 { margin: 28px 0 8px; font-size: 18px }
+#set { display: flex; align-items: center; gap: 12px }
+#bar { height: 12px; max-width: 480px; margin-top: 10px; background: #68b; box-shadow: inset 1px 1px #000, inset -1px -1px #fff }
+#bar i { display: block; width: 6px; height: 12px; background: #fff }
+#bar.writing i { background: #c23b22 }
+.head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; margin-bottom: 12px }
+.head h2 { flex: 1 1 200px }
+.row { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 52px; padding: 4px 12px; background: none; box-shadow: none; text-align: left; justify-content: flex-start; font-weight: 500 }
+.row:hover { background: #b8b8b8 }
+.row.here { background: #68b }
+.row span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere }
+.row small { display: block; font-size: 14px }
+#views button { background: none; box-shadow: none; padding: 0 12px 0 0 }
+#views button[aria-current=true] { text-decoration: underline; text-underline-offset: 6px }
+#search { flex: 1 1 200px; min-width: 0; min-height: 44px; padding: 0 12px; border: 0; border-radius: 0; background: #fff; color: #000; font: inherit; box-shadow: inset 1px 1px #000, inset -1px -1px #fff }
+#drive .actions { margin: 0 }
+.icon { flex: none; width: 22px; height: 22px; border: 1px solid #000; background: linear-gradient(#f6f6f4, #f6f6f4) 50% 0/10px 7px no-repeat, linear-gradient(#f6f6f4, #f6f6f4) 50% 100%/14px 9px no-repeat, var(--c) }
+.folder { height: 16px; background: #68b }
+#note { position: sticky; bottom: 0; padding: 14px max(5vw, 16px); background: #fff; font-weight: 600 }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 24px; margin: 0 } dt { font-weight: 600 } dd { margin: 0; overflow-wrap: anywhere }
+pre { max-height: 50vh; overflow: auto; padding: 12px; background: #fff; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere }
+#picture { display: block; max-width: 100%; height: auto; border: 1px solid #000; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none }
+.option { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 48px; max-width: 640px }
+.option > span { flex: 1 1 220px }
+select, #name, .option input:not([type=checkbox]) { flex: 0 1 280px; width: 280px; min-height: 40px; padding: 0 10px; border: 0; border-radius: 0; background: #fff; color: #000; font: inherit; box-shadow: inset 1px 1px #000, inset -1px -1px #fff }
+.option input[type=range] { padding: 0; background: none; box-shadow: none; accent-color: #23418c }
+input[type=checkbox] { width: 24px; height: 24px; margin: 0; accent-color: #23418c }
+.option :disabled { opacity: .5 }
+summary { min-height: 44px; margin-top: 20px; font-size: 18px; font-weight: 600; cursor: pointer }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px }
+#save-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 24px }
+#progress { position: sticky; bottom: 0; padding: 14px max(5vw, 16px) 26px; background: #aaa; border-top: 1px solid #000; box-shadow: inset 0 1px #fff; font-weight: 600 }
+#progress p { display: flex; justify-content: space-between; gap: 16px; margin: 0 0 8px }
+#progress p span:first-child { min-width: 0; overflow-wrap: anywhere }
+/* As it was done in 2006: gel, stripes and a reflection */
+#gel { height: 30px; padding: 3px; border-radius: 15px; background: linear-gradient(#777, #c4c4c4); box-shadow: inset 0 2px 4px #0009, 0 1px #fff; -webkit-box-reflect: below 2px linear-gradient(transparent 55%, #0004) }
+#gel i { position: relative; display: block; min-width: 24px; height: 24px; border-radius: 12px; overflow: hidden; background: linear-gradient(#8fb4ec, #23418c 55%, #5c8ee0); box-shadow: 0 1px 3px #0008; transition: width 1s linear }
+#gel i::before { content: ''; position: absolute; inset: 0 -40px 0 0; background: repeating-linear-gradient(-45deg, #fff4 0 14px, #fff0 14px 28px); animation: stripes .9s linear infinite }
+#gel i::after { content: ''; position: absolute; inset: 1px 5px 50%; border-radius: 10px 10px 40% 40%; background: linear-gradient(#fffd, #fff3) }
+#gel:not([aria-valuenow]) i { animation: glow 1.4s ease-in-out infinite alternate }
+@keyframes stripes { to { transform: translateX(-39.6px) } }
+@keyframes glow { to { filter: brightness(1.35) } }
+@media (prefers-reduced-motion: reduce) { #gel i, #gel i::before { animation: none; transition: none } }
+[hidden] { display: none !important }
+</style>
+</head>
+<body>
+<header><div id="brand"><svg viewBox="5 9 106 46" width="53" height="23" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" aria-hidden="true"><path d="M8 22h22M8 32h22M8 42h22"/><rect x="34" y="12" width="40" height="40" rx="4"/><path d="M78 32h30"/><path d="M98 24l8 8-8 8" stroke-linejoin="round"/></svg><span><b>iGotek</b> by busterlabs<span id="which"></span></span></div><nav><button id="show-library" aria-current="true">Library</button><button id="show-gotek" aria-current="false">Gotek</button><button id="show-device" aria-current="false">Device</button></nav></header>
+<section id="drive">
+  <img id="cover" alt="" hidden>
+  <div><h1 id="title">&nbsp;</h1><div id="status"></div><div id="bar" hidden><i></i></div></div>
+  <div id="set" hidden><button id="previous" aria-label="Previous disk">‹</button><span id="number"></span><button id="next" aria-label="Next disk">›</button></div>
+  <div class="actions"><button id="favorite" aria-pressed="false" hidden></button><button id="restore" hidden>Restore original</button><button id="eject" hidden>Eject</button></div>
+</section>
+<main id="library">
+  <div class="head" id="views"><button id="view-card" aria-current="true">SD card</button><button id="view-favorites">Favorites</button><button id="view-recent">Recent</button>
+    <input id="search" type="search" placeholder="Search the card" aria-label="Search the card" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
+  <div class="head"><button id="up" hidden aria-label="Up one folder">‹</button><h2 id="folder">SD card</h2>
+    <a class="button" id="download" href="/api/v1/disk" hidden>Download</a>
+    <label class="button" id="add"><span>Add disks</span><input id="files" type="file" multiple accept=".adf,.hfe,.dsk,.img,.ima,.st"></label></div>
+  <div id="list"></div>
+  <p id="kept" hidden></p>
+</main>
+<main id="gotek" hidden>
+  <h2>Gotek</h2>
+  <p id="gotek-missing" hidden></p>
+  <form id="options" hidden>
+    <div id="groups"></div>
+    <div id="save-bar"><button id="save" disabled>Save</button><span>The Gotek keeps these settings. It loses the disk for a few seconds while they change.</span></div>
+  </form>
+</main>
+<main id="device" hidden>
+  <h2>Device</h2>
+  <h3>About</h3><dl id="about"></dl>
+  <h3>Name</h3>
+  <form id="naming" class="actions"><input id="name" maxlength="32" aria-label="Name of this iGotek" autocomplete="off" spellcheck="false"><button>Save</button></form>
+  <p>Tells several of them apart, for example “Amiga 4000”. It is also the address of this page.</p>
+  <div id="screen" hidden><h3>Screen</h3><img id="picture" draggable="false" alt="What the screen of iGotek shows now"><p>Click it like you tap the real one. Only install mode needs a finger there.</p></div>
+  <h3>Updates</h3>
+  <p id="updates"></p>
+  <p id="waiting" hidden></p>
+  <div class="actions"><button id="update-igotek" hidden></button><button id="update-gotek" hidden></button><button id="other-gotek" hidden>Put our FlashFloppy on the Gotek</button><button id="look">Look for updates</button>
+    <label class="button">Install from a file<input id="update" type="file" accept=".bin"></label></div>
+  <label class="option"><span>Also test versions, which were not released</span><input id="test-versions" type="checkbox"></label>
+  <h3>Wi-Fi</h3>
+  <p>Opens iGotek's own network, so that you can choose another Wi-Fi.</p>
+  <button id="setup">Set up Wi-Fi</button>
+  <h3>Messages</h3>
+  <button id="reload">Refresh</button>
+  <pre id="log"></pre>
+</main>
+<div id="progress" hidden><p><span id="doing"></span><span id="percent"></span></p><div id="gel" role="progressbar" aria-labelledby="doing" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
+<div id="note" role="status" hidden></div>
+<script>
+const $ = id => document.getElementById(id)
+const api = '/api/v1/'
+let state, folder = '', entries = [], busy = false, noteTimer
+let view = 'card', complete = true   // or favorites, recent, search
+
+function note(text, stays) {
+  clearTimeout(noteTimer)
+  $('note').textContent = text
+  $('note').hidden = !text
+  if (text && !stays) noteTimer = setTimeout(() => note(''), 6000)
+}
+// part: from 0 to 1, or nothing if nobody knows. Without a text it goes away
+function progress(text, part) {
+  const known = part !== undefined, percent = Math.round(part * 100), bar = $('gel').firstChild
+  if (text) note('')
+  // A new one starts at the left, not where the last one was
+  if ($('progress').hidden || percent < parseFloat(bar.style.width)) { bar.style.transition = 'none'; bar.style.width = 0; bar.offsetWidth; bar.style.transition = '' }
+  $('progress').hidden = !text
+  $('doing').textContent = text || ''
+  $('percent').textContent = known ? percent + ' %' : ''
+  bar.style.width = known ? percent + '%' : '100%'
+  if (known) $('gel').setAttribute('aria-valuenow', percent)
+  else $('gel').removeAttribute('aria-valuenow')
+}
+// Sends a file. fetch() does not tell how far it is
+const send = (what, file, text) => new Promise((done, failed) => {
+  const r = new XMLHttpRequest()
+  progress(text, 0)
+  // The last part is on its way for a while
+  r.upload.onprogress = e => progress(text, e.loaded < e.total ? e.loaded / e.total : undefined)
+  r.onload = () => r.status === 200 ? done(r.responseText) : failed(Error(r.responseText))
+  r.onerror = () => failed(TypeError())
+  r.open('POST', api + what)
+  r.setRequestHeader('X-iGotek', '1')
+  r.send(file)
+})
+async function call(what, body, headers) {
+  const r = await fetch(api + what, body === undefined ? {} : {method: 'POST', headers: {'X-iGotek': '1', ...headers}, body})
+  if (!r.ok) throw Error(await r.text())
+  return r
+}
+const post = async (what, data) => (await call(what, JSON.stringify(data || {}))).json()
+// Runs one thing at a time and shows what went wrong
+async function act(f) {
+  if (busy) return
+  busy = true
+  try { await f() } catch (e) { note(e instanceof TypeError ? 'iGotek does not answer.' : e.message) }
+  progress()
+  busy = false
+}
+
+const plain = n => n.replace(/\.[^.]*$/, '')
+const title = n => plain(n).replace(/[ _\-([,]*\bdisk[ _]?\d+.*$| \((\d\d?|save)\)$/i, '') || plain(n)
+const colors = ['#3a3e48', '#e8b10c', '#23418c', '#0f9f8f', '#b8bcc6']
+const color = n => colors[[...new TextEncoder().encode(title(n))].reduce((a, c) => a + c, 0) % 5]
+const size = b => b < 10485760 ? Math.round(b / 1024) + ' KB' : Math.floor(b / 1048576) + ' MB'
+
+function show(s) {
+  const before = state
+  state = s
+  const d = s.drive, disk = d.disks[d.current], set = disk && d.disks.length > 1, g = s.gotek
+  const live = disk && g && g.connected && !g.ejected && !d.inserting
+  const name = s.network.device
+  $('which').textContent = name
+  document.title = name ? name + ' – iGotek' : 'iGotek'
+  $('title').textContent = d.inserting ? plain(d.inserting) : disk ? (set ? title(disk) : plain(disk)) : 'Drive empty'
+  $('status').textContent = d.inserting ? 'Inserting…' : d.ejecting ? 'Ejecting as soon as the Amiga has finished writing…' :
+    d.waiting ? `${plain(d.waiting)} goes in as soon as the Amiga has finished writing…` : d.error ? `Could not insert ${plain(d.error)}` :
+    s.kept && !s.kept.saved ? (s.kept.problem === 'not saved' ? 'Not saved' : 'Saving. Leave the power on.') :
+    !disk ? (s.usb && g && g.connected ? 'Gotek connected. ' : '') + (s.card === 'ready' ? 'Choose a disk below.' : '') : !s.usb ? 'USB not connected' : d.backup_failed ? 'No room for a backup of the original' :
+    live ? `Track ${g.track}, side ${g.side}` + (g.error ? ', error on the Gotek' : g.writing ? ', writing' : g.selected ? ', reading' : '') : g && g.connected && g.ejected ? 'Ejected on the Gotek' : 'In the drive'
+  $('bar').hidden = !live
+  if (live) {
+    $('bar').className = g.writing ? 'writing' : ''
+    $('bar').firstChild.style.marginLeft = `calc((100% - 6px) * ${Math.min(g.track, 79) / 79})`
+  }
+  // Its number changes with every new picture
+  if ((before && before.cover) !== s.cover) {
+    $('cover').hidden = !s.cover
+    if (s.cover) $('cover').src = api + 'cover?' + s.cover
+  }
+  // Somebody may have started it on the touch screen
+  if (s.update.busy === 'installing') progress('Installing an update', s.update.progress / 100)
+  else if (!busy) progress()
+  $('set').hidden = !set
+  $('number').textContent = set ? `${d.current + 1} of ${d.disks.length}` : ''
+  $('eject').hidden = !disk
+  $('eject').textContent = d.ejecting ? 'Eject now' : 'Eject'
+  $('restore').hidden = !disk || !d.changed
+  $('favorite').hidden = !disk || !d.from_card
+  $('favorite').textContent = (d.favorite ? '★' : '☆') + ' Favorite'
+  $('favorite').setAttribute('aria-pressed', d.favorite)
+  if (s.kept) { if (JSON.stringify([before && before.drive, before && before.kept]) !== JSON.stringify([d, s.kept])) showKept() }
+  else if (!before || before.card !== s.card) open(s.card === 'ready' ? folder : '')
+  else if (JSON.stringify(before.drive) !== JSON.stringify(d)) view === 'favorites' || view === 'recent' ? act(() => open(folder)) : draw()
+}
+
+// A board without a card slot has one disk. It looks like a folder with nothing else
+function showKept() {
+  const k = state.kept, name = `“${plain(k.name)}”`
+  $('show-library').textContent = $('folder').textContent = 'Disk'
+  $('views').hidden = true
+  $('add').hidden = k.problem === 'no memory'
+  $('add').firstChild.textContent = 'Add another disk'
+  $('files').multiple = false
+  $('download').hidden = !k.name
+  $('download').download = k.name
+  $('list').textContent = ''
+  if (k.name) $('list').append(row({name: k.name, size: k.size}, '', state.drive.current >= 0))
+  $('kept').hidden = false
+  $('kept').textContent = {
+    'no memory': 'This board cannot have a disk, as it has no external memory (PSRAM).',
+    lost: `The power went before “${plain(k.lost)}” was saved. Please add it again.`,
+    incomplete: `The power went while changes were being saved. Some of what the Amiga wrote last to ${name} is missing.`,
+    'not saved': `iGotek cannot save ${name}, and tries again. Until then, everything on it is lost without power.`,
+  }[k.problem] || 'iGotek keeps this disk without power, with all that the Amiga writes to it. Another one takes its place.'
+}
+async function replace(f) {
+  const k = state.kept
+  if (f.size > k.room) return note(`${f.name} is too large. There is room for a normal disk with 880 KB, but not for HD.`)
+  if (k.changed && !confirm(`The Amiga has written to “${plain(k.name)}”. This is lost if another disk takes its place. Go on?`)) return
+  show(JSON.parse(await send('file?path=' + encodeURIComponent('/' + f.name), f, `Adding ${f.name}`)))
+  note(`${plain(f.name)} is in the drive.`)
+}
+
+function draw() {
+  $('folder').textContent = view === 'favorites' ? 'Favorites' : view === 'recent' ? 'Recent disks' : view === 'search' ? 'Search' : folder ? folder.slice(folder.lastIndexOf('/') + 1) : 'SD card'
+  $('up').hidden = !folder || view !== 'card'
+  $('add').hidden = view !== 'card'
+  for (const v of ['card', 'favorites', 'recent']) $('view-' + v).setAttribute('aria-current', v === view)
+  const list = $('list')
+  list.textContent = ''
+  if (state.card !== 'ready') {
+    list.textContent = state.card === 'missing' ? 'No SD card.' : 'This SD card cannot be read. It must be formatted as FAT32.'
+    return
+  }
+  if (!entries.length) list.textContent = view === 'favorites' ? 'Insert a disk and click its star.' : view === 'recent' ? 'Nothing was in the drive yet.' :
+    view === 'search' ? (complete ? 'Nothing found.' : 'Searching…') : 'No disks here.'
+  const d = state.drive
+  for (const e of entries) {
+    const from = view === 'card' ? folder : e.from || ''
+    list.append(row(e, from, !e.folder && d.from_card && d.folder === from && d.disks[d.current] === e.name))
+  }
+}
+function row(e, from, here) {
+  const path = from + '/' + e.name
+  const row = document.createElement('button'), icon = document.createElement('span'), name = document.createElement('span'), info = document.createElement('span')
+  row.className = here ? 'row here' : 'row'
+  icon.className = e.folder ? 'icon folder' : 'icon'
+  if (!e.folder) icon.style.setProperty('--c', color(e.name))
+  name.textContent = e.folder ? e.name : plain(e.name)
+  if (view !== 'card') name.append(Object.assign(document.createElement('small'), {textContent: from.slice(1).replaceAll('/', ' › ') || 'SD card'}))
+  info.textContent = e.folder ? '›' : here ? 'In drive' : e.size ? size(e.size) : ''
+  row.append(icon, name, info)
+  row.onclick = () => act(async () => {
+    if (e.folder) { view = 'card'; $('search').value = ''; return open(path) }
+    if (here) return
+    $('title').textContent = plain(e.name)
+    $('status').textContent = 'Inserting…'
+    show(await post('insert', {path}))
+  })
+  return row
+}
+async function open(path) {
+  if (state.card !== 'ready') { folder = ''; entries = []; return draw() }
+  const words = $('search').value.trim(), what = view
+  const r = await (await call(what === 'card' ? 'folder?path=' + encodeURIComponent(path) : what === 'search' ? 'search?words=' + encodeURIComponent(words) : what)).json()
+  entries = r.entries
+  complete = r.complete
+  folder = path
+  draw()
+  // Something else may have been typed while we waited
+  if (what === 'search' && (!complete || words !== $('search').value.trim())) searchSoon(300)
+}
+const look_at = v => act(() => { view = v; $('search').value = ''; return open(v === 'card' ? '' : folder) })
+for (const v of ['card', 'favorites', 'recent']) $('view-' + v).onclick = () => look_at(v)
+let searchTimer
+function searchSoon(delay) {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    if (busy) return searchSoon(100)
+    const words = $('search').value.trim()
+    if (!words && view !== 'search') return
+    view = words ? 'search' : 'card'
+    act(() => open(folder))
+  }, delay)
+}
+$('search').oninput = () => searchSoon(250)
+
+$('up').onclick = () => act(() => open(folder.slice(0, folder.lastIndexOf('/'))))
+$('favorite').onclick = () => act(async () => {
+  const d = state.drive
+  show(await post('favorite', {path: d.folder + '/' + d.disks[d.current], on: !d.favorite}))
+})
+$('restore').onclick = () => act(async () => {
+  const d = state.drive
+  if (!confirm(`Everything that was written to “${plain(d.disks[d.current])}” will be lost. Restore the original?`)) return
+  note('Restoring the original…', true)
+  show(await post('restore'))
+  note('The disk is as it was before the first change.')
+})
+$('eject').onclick = () => act(async () => show(await post('eject')))
+$('previous').onclick = () => act(async () => show(await post('step', {by: -1})))
+$('next').onclick = () => act(async () => show(await post('step', {by: 1})))
+
+async function add(files) {
+  let added = 0
+  for (const [i, f] of files.entries()) {
+    try {
+      await send('file?path=' + encodeURIComponent(folder + '/' + f.name), f, `Adding ${f.name}` + (files.length > 1 ? ` (${i + 1} of ${files.length})` : ''))
+      added++
+    } catch (e) {
+      note(`${f.name}: ${e instanceof TypeError ? 'iGotek does not answer' : e.message}`)
+      await open(folder)
+      return
+    }
+  }
+  await open(folder)
+  note(added === 1 ? 'Added 1 disk.' : `Added ${added} disks.`)
+}
+$('files').onchange = e => { const files = [...e.target.files]; e.target.value = ''; act(() => state.kept ? files.length && replace(files[0]) : add(files)) }
+ondragover = e => e.preventDefault()
+ondrop = e => { e.preventDefault(); const files = [...e.dataTransfer.files]; if (files.length && !$('library').hidden && view === 'card') act(() => state.kept ? replace(files[0]) : add(files)) }
+
+function page(name) {
+  for (const n of ['library', 'gotek', 'device']) {
+    $(n).hidden = n !== name
+    $('show-' + n).setAttribute('aria-current', n === name)
+  }
+  $('drive').hidden = name !== 'library'
+  if (name === 'gotek') act(async () => showOptions((await (await call('state')).json()).gotek))
+  if (name === 'device') { act(about); watch() }
+}
+
+// Settings of the Gotek: options of FF.CFG, with their names there. What it can
+// be is a list of [value, text], a range of numbers, or 'yes' for yes and no
+const instant = [['instant', 'At once'], ['realtime', 'Like a real disk']]
+const pins = 'auto nc low high rdy nrdy dens ndens chg nchg'.split(' ').map(v => [v, v])
+const groups = [
+  ['Display', [
+    ['display-off-secs', 'Turns off after seconds without use (0: always off, 255: always on)', {max: 255}],
+    ['display-on-activity', 'Turns on when the Amiga uses the drive', [['yes', 'When the track changes'], ['sel', 'Whenever it is selected'], ['no', 'No']]],
+    ['oled-contrast', 'Brightness (OLED)', {max: 255, slider: true}],
+    ['oled-font', 'Letters (OLED)', [['6x13', 'Narrow'], ['8x16', 'Wide']]]]],
+  ['Sound', [
+    ['step-volume', 'Head movement (0 to 20)', {max: 20, slider: true}],
+    ['notify-volume', 'Insert and eject (0 to 15)']]],
+  ['Drive', [
+    ['interface', 'Interface', [['jc', 'By jumper JC (open: Shugart)'], ['shugart', 'Shugart (usual for the Amiga)'], ['amiga', 'Amiga drive ID'],
+      ['ibmpc', 'IBM PC'], ['ibmpc-hdout', 'IBM PC, density output'], ['jppc', 'Japanese PC'], ['jppc-hdout', 'Japanese PC, density output']]],
+    ['write-protect', 'Write-protect all disks', 'yes']]],
+  ['More settings', [
+    ['host', 'Host platform', 'unspecified acorn akai casio dec ensoniq fluke gem ibm-3174 memotech msx nascom pc98 pc-dos tandy-coco ti99 uknc'.split(' ').map(v => [v, v])],
+    ['pin02', 'Pin 2', pins], ['pin34', 'Pin 34', pins],
+    ['max-cyl', 'Highest cylinder', {max: 255}],
+    ['side-select-glitch-filter', 'Filter for the side signal, microseconds', {max: 255}],
+    ['track-change', 'Rotation after a track change', instant],
+    ['write-drain', 'Rotation after writing', [...instant, ['eot', 'To the end of the track']]],
+    ['index-suppression', 'No index pulses without data', 'yes'],
+    ['head-settle-ms', 'Head settles, milliseconds', {max: 255}],
+    ['motor-delay', 'Motor on to ready, milliseconds (or ignore)'],
+    ['chgrst', 'Disk change is reset by (step, pa14, delay-0 to delay-15)'],
+    ['ejected-on-startup', 'Start without a disk', 'yes'],
+    ['display-order', 'Rows of the display (default, or for example 3,0d,1)'],
+    ['display-probe-ms', 'Look for a display, milliseconds', {max: 65535}],
+    ['display-scroll-rate', 'Scrolling of long names, milliseconds', {min: 100, max: 65535}],
+    ['display-scroll-pause', 'Pause before scrolling, milliseconds', {max: 65535}],
+    ['nav-scroll-rate', 'Scrolling while choosing, milliseconds', {max: 65535}],
+    ['nav-scroll-pause', 'Pause while choosing, milliseconds', {max: 65535}],
+    ['osd-display-order', 'Rows of the on-screen display'],
+    ['osd-columns', 'Columns of the on-screen display', {min: 16, max: 40}],
+    ['twobutton-action', 'Buttons (zero, eject, htu, rotary, rotary-fast; ,reverse)'],
+    ['rotary', 'Knob (none, quarter, half, full, trackball, buttons; ,reverse ,v2)'],
+    ['nav-loop', 'Choosing goes round at the end', 'yes'],
+    ['autoselect-file-secs', 'Takes a file after seconds (0: never)', {max: 255}],
+    ['autoselect-folder-secs', 'Opens a folder after seconds (0: never)', {max: 255}],
+    ['folder-sort', 'Sort folders', [['always', 'Always'], ['small', 'Only small ones'], ['never', 'Never']]],
+    ['sort-priority', 'First in a folder', [['folders', 'Folders'], ['files', 'Files'], ['none', 'Mixed']]],
+    ['da-report-version', 'Version told to programs on the Amiga, in quotes'],
+    ['extend-image', 'Complete short disk files', 'yes']]]]
+const displays = [['auto', 'Automatic (OLED: 128 × 32)'], ['oled-128x32', 'OLED 128 × 32'], ['oled-128x64', 'OLED 128 × 64'], ['lcd-16x02', 'LCD 16 × 2'], ['lcd-20x04', 'LCD 20 × 4']]
+const displayFlags = [['rotate', 'Turned by 180°'], ['narrower'], ['narrow'], ['inverse', 'Dark letters on light'], ['ztech', '2.23 inch ZHONGJY_TECH'], ['slow', 'Slower connection, if the picture breaks up'], ['hflip', 'Mirrored']]
+let options, values   // from the Gotek, and functions that read the form
+
+function field(text, input) {
+  const label = document.createElement('label'), span = document.createElement('span')
+  label.className = 'option'
+  span.textContent = text
+  label.append(span, input)
+  return label
+}
+function choice(list, value) {
+  const s = document.createElement('select')
+  for (const [v, text] of list.some(o => o[0] === value) ? list : [...list, [value, value]]) s.add(new Option(text, v, false, v === value))
+  return s
+}
+function box(on) {
+  const b = document.createElement('input')
+  b.type = 'checkbox'
+  b.checked = on
+  return b
+}
+// Its type is one option with everything in it, such as oled-128x64-rotate-slow
+function displayFields(value) {
+  const kind = value.match(/^(oled-128x\d+|lcd-\d+x\d+|\w+)/)[0], flags = value.slice(kind.length).split('-')
+  const kinds = choice(displays, kind)
+  const width = choice([['', 'All of it'], ['narrow', '18 letters'], ['narrower', '16 letters']], flags.includes('narrower') ? 'narrower' : flags.includes('narrow') ? 'narrow' : '')
+  const boxes = Object.fromEntries(displayFlags.filter(f => f[1]).map(([f]) => [f, box(flags.includes(f))]))
+  const enable = () => { for (const i of [width, ...Object.values(boxes)]) i.disabled = !kinds.value.startsWith('oled') }
+  kinds.addEventListener('change', enable)
+  enable()
+  values['display-type'] = () => kinds.value + (kinds.value.startsWith('oled') ?
+    displayFlags.filter(([f]) => boxes[f] ? boxes[f].checked : width.value === f).map(([f]) => '-' + f).join('') : '')
+  return [field('Type', kinds), ...displayFlags.filter(f => f[1]).map(([f, text]) => field(text, boxes[f])), field('Used width', width)]
+}
+function showOptions(g) {
+  options = g && g.settings && g.settings['display-type'] ? g.settings : null
+  $('options').hidden = !options
+  $('gotek-missing').hidden = !!options
+  $('gotek-missing').textContent = g && g.version ? `FlashFloppy ${g.version} did not tell its settings.` :
+    'No Gotek has reported yet. It needs our FlashFloppy, and a disk in the drive.'
+  $('groups').textContent = ''
+  values = {}
+  if (!options) return
+  for (const [name, list] of groups) {
+    const more = name === 'More settings', group = document.createElement(more ? 'details' : 'section'), head = document.createElement(more ? 'summary' : 'h3')
+    head.textContent = name
+    group.append(head)
+    if (name === 'Display') group.append(...displayFields(options['display-type']))
+    for (const [option, text, type] of list) {
+      const value = options[option]
+      if (value === undefined) continue
+      const input = Array.isArray(type) ? choice(type, value) : type === 'yes' ? box(value === 'yes') : document.createElement('input')
+      if (type !== 'yes' && !Array.isArray(type)) {
+        input.type = !type ? 'text' : type.slider ? 'range' : 'number'
+        if (type) { input.min = type.min || 0; input.max = type.max }
+        input.required = true
+        input.value = value
+      }
+      values[option] = type === 'yes' ? () => input.checked ? 'yes' : 'no' : () => input.value.trim()
+      group.append(field(text, input))
+    }
+    $('groups').append(group)
+  }
+  $('save').disabled = true
+}
+const changes = () => Object.fromEntries(Object.entries(values).map(([k, f]) => [k, f()]).filter(([k, v]) => v !== options[k]))
+$('options').oninput = $('options').onchange = () => { $('save').disabled = !Object.keys(changes()).length }
+// A closed list cannot show what is wrong in it
+$('options').addEventListener('invalid', e => { const d = e.target.closest('details'); if (d) d.open = true }, true)
+$('options').onsubmit = e => {
+  e.preventDefault()
+  act(async () => {
+    const wanted = changes()
+    if (!Object.keys(wanted).length) return
+    $('save').disabled = true
+    note('Saving…', true)
+    let g, wrong
+    try {
+      g = (await post('gotek-settings', wanted)).gotek
+      if (state.drive.current < 0) { options = {...options, ...wanted}; return note('Saved. The Gotek gets this with the next disk.') }
+      // It may restart, and tells its settings after that
+      for (let i = 0; i < 15; i++) {
+        await new Promise(r => setTimeout(r, 1000))
+        try { g = (await (await call('state')).json()).gotek } catch { continue }
+        wrong = g && g.connected ? Object.keys(wanted).filter(k => g.settings[k] !== wanted[k]) : null
+        if (wrong && !wrong.length) break
+      }
+    } catch (e) { $('save').disabled = false; throw e }
+    if (wrong) showOptions(g)
+    note(!wrong ? 'The Gotek has not answered yet. Look here again in a moment.' : wrong.length ? `The Gotek did not accept: ${wrong.join(', ')}` : 'Saved.')
+  })
+}
+
+// Asks for the next picture when the last one has arrived
+let watching
+function watch(delay = 0) {
+  clearTimeout(watching)
+  watching = setTimeout(() => {
+    if ($('device').hidden) return
+    if (document.hidden || busy || !state || !state.screen) return watch(500)
+    $('screen').hidden = false
+    $('picture').src = api + 'screen?' + Date.now()
+  }, delay)
+}
+$('picture').onload = () => watch(1000)
+$('picture').onerror = () => watch(3000)
+
+// Fingers on the picture. What happens while a message is on its way waits for the next
+let touches = [], sending = false
+async function touch(e, down) {
+  const p = $('picture').getBoundingClientRect()
+  const t = [Math.round((e.clientX - p.left) * $('picture').naturalWidth / p.width), Math.round((e.clientY - p.top) * $('picture').naturalHeight / p.height), down]
+  const last = touches[touches.length - 1]
+  if (e.type === 'pointermove' && last && last[3]) touches.pop()
+  if (e.type === 'pointermove') t.push('moves')
+  touches.push(t)
+  if (sending) return
+  sending = true
+  try {
+    while (touches.length) await post('touch', {touches: touches.splice(0).map(t => t.slice(0, 3))})
+  } catch { touches = [] }
+  sending = false
+  watch(100)
+}
+$('picture').onpointerdown = e => { if (e.button) return; e.preventDefault(); $('picture').setPointerCapture(e.pointerId); touch(e, 1) }
+$('picture').onpointermove = e => { if ($('picture').hasPointerCapture(e.pointerId)) touch(e, 1) }
+$('picture').onpointerup = $('picture').onpointercancel = e => { if ($('picture').hasPointerCapture(e.pointerId)) touch(e, 0) }
+for (const n of ['library', 'gotek', 'device']) $('show-' + n).onclick = () => page(n)
+async function about() {
+  const s = await (await call('state')).json(), rows = {
+    Version: s.version, Board: s.board, 'Wi-Fi': s.network.name, Address: `${s.network.host}.local or ${s.network.address}`,
+    Gotek: s.gotek ? 'FlashFloppy ' + s.gotek.version + (s.gotek.connected ? '' : ', not connected') : s.usb ? 'Another FlashFloppy. Only ours tells its version' : s.drive.current < 0 ? 'Not known while the drive is empty' : 'Not connected', Running: `${Math.floor(s.uptime / 60)} minutes`}
+  if (s.gotek && s.gotek.connected && s.gotek.reset)
+    rows['Gotek started'] = `${Math.floor(s.gotek.uptime / 60)} minutes ago, ${{power: 'power switched on', software: 'by itself'}[s.gotek.reset] || 'reset'}`
+  showUpdates(s)
+  $('name').value = s.network.device
+  $('name').placeholder = s.network.host
+  $('about').textContent = ''
+  for (const [k, v] of Object.entries(rows)) {
+    const t = document.createElement('dt'), d = document.createElement('dd')
+    t.textContent = k; d.textContent = v
+    $('about').append(t, d)
+  }
+  $('log').textContent = await (await call('log')).text()
+  $('log').scrollTop = $('log').scrollHeight
+}
+$('reload').onclick = () => act(about)
+$('naming').onsubmit = e => {
+  e.preventDefault()
+  act(async () => {
+    const s = await post('name', {name: $('name').value.trim()}), address = s.network.host + '.local'
+    note(`Saved. The address is now http://${address}`)
+    // The old name does not lead here any more
+    if (location.hostname.endsWith('.local') && location.hostname !== address) {
+      await new Promise(r => setTimeout(r, 3000))
+      location.hostname = address
+    } else { show(s); await about() }
+  })
+}
+
+function showUpdates(s) {
+  const u = s.update, g = s.gotek && s.gotek.connected && s.gotek
+  const newer = u.version && u.version !== s.version, newerGotek = g && u.gotek && u.gotek !== g.version
+  $('updates').textContent = u.busy === 'checking' ? 'Looking for updates…' : u.busy ? 'Installing…' :
+    newer || newerGotek ? 'The drive is empty for some seconds while an update is installed.' :
+    u.error ? u.error + '.' : u.version ? 'Everything is up to date.' : 'iGotek looks for updates once a day.'
+  $('update-igotek').hidden = !newer
+  $('update-igotek').textContent = `Install iGotek ${u.version}`
+  $('update-gotek').hidden = !newerGotek
+  $('update-gotek').textContent = `Install FlashFloppy ${u.gotek}`
+  // One with another firmware reads our stick, but reports nothing
+  $('other-gotek').hidden = !!s.gotek || !s.usb || !u.gotek || !!u.waiting
+  $('waiting').hidden = !u.waiting
+  $('waiting').textContent = `FlashFloppy ${u.waiting} is ready for the Gotek. If it does not install by itself: Switch the Amiga off. Hold both buttons of the Gotek, or its knob, while you switch the Amiga on. Let go when the Gotek's display shows UPD, and leave the power on until it shows a track again. This needs a Gotek with FlashFloppy.`
+  for (const b of ['update-igotek', 'update-gotek', 'other-gotek', 'look', 'test-versions']) $(b).disabled = !!u.busy
+  $('test-versions').checked = u.test
+}
+// Tells the state until it is what we wait for. iGotek or the Gotek may restart meanwhile
+async function until(done, seconds, installing, then) {
+  let arrived = false
+  if (installing) progress(installing, 0)
+  for (let i = 0; i < seconds; i++) {
+    await new Promise(r => setTimeout(r, 1000))
+    try {
+      const s = await (await call('state')).json()
+      showUpdates(s)
+      if (done(s)) return s
+      if (installing && s.update.busy && s.update.progress < 100) progress(installing, s.update.progress / 100)
+      else arrived = true
+    } catch { arrived = true }
+    if (installing && arrived) progress(then)
+  }
+}
+const look = data => act(async () => {
+  showUpdates(await post('online-update', {what: 'check', ...data}))
+  if (!await until(s => !s.update.busy, 60)) note('GitHub does not answer.')
+})
+$('look').onclick = () => look()
+$('test-versions').onchange = () => look({test: $('test-versions').checked})
+$('update-igotek').onclick = () => act(async () => {
+  const wanted = (await post('online-update', {what: 'igotek'})).update.version
+  const s = await until(s => s.version === wanted || (!s.update.busy && s.update.error), 180, `Installing iGotek ${wanted}`, 'iGotek restarts…')
+  note(s && s.version === wanted ? `iGotek ${wanted} is installed.` : 'The update did not work. ' + (s ? s.update.error + '.' : 'iGotek does not answer.'))
+  if (s) about()
+})
+$('update-gotek').onclick = () => act(async () => {
+  const wanted = (await post('online-update', {what: 'gotek'})).update.gotek
+  const s = await until(s => (s.gotek && s.gotek.connected && s.gotek.version === wanted) || (!s.update.busy && s.update.error), 120, `Fetching FlashFloppy ${wanted}`, `The Gotek installs FlashFloppy ${wanted}…`)
+  note(s && !s.update.error ? `FlashFloppy ${wanted} is installed.` : 'The update did not work. ' + (s ? s.update.error + '.' : 'The Gotek does not report the new version.'))
+  if (s) about()
+})
+$('other-gotek').onclick = () => act(async () => {
+  if (!confirm('The Gotek loses its disk for a few seconds, so nothing should use it now. After that you have to hold its buttons while you switch it on. Go on?')) return
+  const wanted = (await post('online-update', {what: 'gotek', other: true})).update.gotek
+  const s = await until(s => !s.update.busy && (s.update.waiting || s.update.error), 120, `Fetching FlashFloppy ${wanted}`)
+  note(s && s.update.waiting ? 'Ready. Go on as it says under Updates.' : 'This did not work. ' + (s ? s.update.error + '.' : 'iGotek does not answer.'))
+})
+$('setup').onclick = () => act(async () => {
+  if (!confirm('This page loses its connection. Go on?')) return
+  await post('setup')
+  note('Now join the Wi-Fi of iGotek with your phone or computer.', true)
+})
+$('update').onchange = e => {
+  const file = e.target.files[0]
+  e.target.value = ''
+  if (file) act(async () => {
+    await send('update', file, `Installing ${file.name}`)
+    progress('Installed. iGotek restarts…')
+    await new Promise(r => setTimeout(r, 6000))
+    for (let i = 0; i < 30; i++) {
+      try { await call('state'); return about() } catch { await new Promise(r => setTimeout(r, 1000)) }
+    }
+    note('iGotek does not answer. Check its Wi-Fi.')
+  })
+}
+
+let failures = 0
+async function poll() {
+  if (!busy) {
+    try {
+      const s = await (await call('state')).json()
+      if (failures > 2) note('')
+      failures = 0
+      if (!busy) { show(s); if (!$('device').hidden) showUpdates(s) }
+    } catch { if (++failures === 3) note('iGotek does not answer.', true) }
+  }
+  setTimeout(poll, document.hidden ? 5000 : 1000)
+}
+poll()
+</script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+config IGOTEK_SCREEN
+    bool "The board has the touch screen of the Guition JC3248W535C"
+    default n

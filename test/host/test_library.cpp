@@ -1,0 +1,650 @@
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <functional>
+#include <set>
+#include <thread>
+
+#include "igotek/library.h"
+
+using namespace igotek;
+
+#define CHECK(x) do { if (!(x)) { std::printf("%s:%d: %s\n", __FILE__, __LINE__, #x); std::exit(1); } } while (0)
+
+using Bytes = std::vector<uint8_t>;
+
+struct Store : ImageStore {
+    std::shared_ptr<Bytes> data = std::make_shared<Bytes>(901120);
+    bool locked = false;
+    uint32_t size() const override { return data->size(); }
+    bool read_only() const override { return locked; }
+    bool read(uint32_t at, uint8_t *p, size_t n) override { std::memcpy(p, &(*data)[at], n); return true; }
+    bool write(uint32_t at, const uint8_t *p, size_t n) override { std::memcpy(&(*data)[at], p, n); return true; }
+};
+
+struct Link : UsbLink {
+    void connect() override {}
+    void disconnect() override { plugged_out++; }
+    void pause() override { if (gotek) gotek(); }
+    int plugged_out = 0;
+    std::function<void()> gotek;       // what it does meanwhile
+};
+
+struct FakeCard : Card {
+    State state = State::kMissing;
+    std::map<std::string, std::vector<CardEntry>> folders;
+    std::set<std::string> broken;
+    std::map<std::string, std::shared_ptr<Bytes>> files;   // those with content
+    size_t space = 100 << 20;
+    State check() override { return state; }
+    bool list(const std::string &path, std::vector<CardEntry> &out) override {
+        if (!folders.count(path)) return false;
+        out = folders[path];
+        return true;
+    }
+    std::shared_ptr<ImageStore> open(const std::string &path) override {
+        if (broken.count(path)) return nullptr;
+        auto s = std::make_shared<Store>();
+        if (auto &f = files[path]) s->data = f;
+        else f = s->data;
+        return s;
+    }
+    bool exists(const std::string &path) override { return files.count(path); }
+    struct Writer : NewFile {
+        FakeCard &card;
+        std::string path;
+        Bytes data;
+        Writer(FakeCard &c, const std::string &p) : card(c), path(p) {}
+        bool write(const uint8_t *p, size_t n) override {
+            data.insert(data.end(), p, p + n);
+            return data.size() <= card.space;
+        }
+        bool finish() override { card.files[path] = std::make_shared<Bytes>(data); return true; }
+    };
+    bool remove(const std::string &path) override { return files.erase(path); }
+    std::unique_ptr<NewFile> create(const std::string &path) override { return std::make_unique<Writer>(*this, path); }
+};
+
+static CardEntry file(const std::string &name) { return {name, 901120, false}; }
+
+static std::string names(const std::vector<CardEntry> &entries) {
+    std::string s;
+    for (const auto &e : entries) s += e.name + "|";
+    return s;
+}
+
+static void test_names() {
+    const auto check = [](const char *name, const char *title, int number, const char *version = "") {
+        const DiskName d = parse_disk_name(name);
+        if (d.title == title && d.number == number && d.version == version) return;
+        std::printf("%s: got %s, %d\n", name, d.title.c_str(), d.number);
+        std::exit(1);
+    };
+    check("Lemmings (Disk 1 of 2).adf", "Lemmings", 1);
+    check("Monkey Island 2 - LeChuck's Revenge (1992)(LucasArts)(Disk 11 of 11)[a].adf",
+          "Monkey Island 2 - LeChuck's Revenge (1992)(LucasArts)", 11, "[a]");
+    check("X (Disk 1 of 2)(Side A)[cr ABC].adf", "X", 1, "(Side A)[cr ABC]");
+    check("X Disk 1 of adventure.adf", "X", 1, "of adventure");
+    check("Turrican_II_Disk2.adf", "Turrican_II", 2);
+    check("Elite - disk 3.ADF", "Elite", 3);
+    check("Lemmings_Disk2of4.adf", "Lemmings", 2);
+    check("X Disk 1of.adf", "X Disk 1of", DiskName::kNone);
+    check("Disk 1.adf", "Disk 1", DiskName::kNone);
+    check("Diskmaster 2.adf", "Diskmaster 2", DiskName::kNone);
+    check("Floppydisk 2.adf", "Floppydisk 2", DiskName::kNone);
+    check("Boot Disk.adf", "Boot Disk", DiskName::kNone);
+    check("Speedball 2.adf", "Speedball 2", DiskName::kNone);
+    check("Disk 99999999999.adf", "Disk 99999999999", DiskName::kNone);
+    check("x Disk 99999999999.adf", "x Disk 99999999999", DiskName::kNone);
+    check("Game Disk 0.adf", "Game", 0);
+    check("MortalKombat (0).adf", "MortalKombat", 0);
+    check("Fate Of Atlantis (11).adf", "Fate Of Atlantis", 11);
+    check("Fate Of Atlantis (Save).adf", "Fate Of Atlantis", DiskName::kSave);
+    check("Lotus (1990).adf", "Lotus (1990)", DiskName::kNone);
+    check("(1).adf", "(1)", DiskName::kNone);
+    check("X ().adf", "X ()", DiskName::kNone);
+    check("X (1", "X (1", DiskName::kNone);
+    check("disk", "disk", DiskName::kNone);
+    check(".adf", ".adf", DiskName::kNone);
+    check("", "", DiskName::kNone);
+}
+
+static void test_order_and_sets() {
+    std::vector<CardEntry> e = {file("game Disk 10.adf"), file("Game Disk 2.adf"), file("Game Disk 1.adf"), {"Zoo", 0, true},
+        {"apps", 0, true}, {".Trashes", 0, true}, {"System Volume Information", 0, true}, file("._Game Disk 1.adf"),
+        file("readme.txt"), {"empty.adf", 0, false}, file("B.HFE"), file("no extension"), file("Game Disk 2.hfe"), file("Game.adf")};
+    tidy(e);
+    CHECK(names(e) == "apps|Zoo|B.HFE|Game Disk 1.adf|Game Disk 2.adf|Game Disk 2.hfe|game Disk 10.adf|Game.adf|");
+    CHECK(names(find_set(e, "Game Disk 1.adf")) == "Game Disk 1.adf|Game Disk 2.adf|game Disk 10.adf|");
+    CHECK(names(find_set(e, "Game Disk 2.hfe")) == "Game Disk 1.adf|Game Disk 2.hfe|game Disk 10.adf|");
+    CHECK(names(find_set(e, "Game.adf")) == "Game.adf|");
+    CHECK(find_set(e, "apps").empty() && find_set(e, "nothing Disk 1.adf").empty());
+
+    const std::vector<CardEntry> versions = {file("G (Disk 1 of 2).adf"), file("G (Disk 1 of 2)[a].adf"),
+        file("G (Disk 2 of 2).adf"), file("G (Disk 2 of 2)[a].adf"), file("G (Disk 2 of 2)[b].adf")};
+    CHECK(names(find_set(versions, "G (Disk 1 of 2)[a].adf")) == "G (Disk 1 of 2)[a].adf|G (Disk 2 of 2)[a].adf|");
+    CHECK(names(find_set(versions, "G (Disk 1 of 2).adf")) == "G (Disk 1 of 2).adf|G (Disk 2 of 2).adf|");
+    CHECK(names(find_set(versions, "G (Disk 2 of 2)[b].adf")) == "G (Disk 1 of 2).adf|G (Disk 2 of 2)[b].adf|");
+
+    const std::vector<CardEntry> swap = {file("Monkey 1 (01).adf"), file("Monkey 1 (02).adf"), file("Monkey 1 (Save).adf"), file("Monkey 1.adf")};
+    CHECK(names(find_set(swap, "Monkey 1 (01).adf")) == "Monkey 1 (01).adf|Monkey 1 (02).adf|Monkey 1 (Save).adf|");
+    CHECK(names(find_set(swap, "Monkey 1.adf")) == "Monkey 1.adf|");
+
+    std::vector<CardEntry> many;
+    for (int i = 1; i <= 40; i++) many.push_back(file("Fish Disk " + std::to_string(i) + ".adf"));
+    CHECK(names(find_set(many, "Fish Disk 33.adf")) == "Fish Disk 33.adf|");
+}
+
+static void test_library() {
+    Link link;
+    DiskService disks(link);
+    disks.set_write_pause(std::chrono::milliseconds(0));
+    FakeCard card;
+    Library lib(card, disks);
+    card.folders["/"] = {{"Games", 0, true}, file("Workbench.adf")};
+    card.folders["/Games"] = {file("L (Disk 2 of 3).adf"), file("L (Disk 1 of 3).adf"), file("L (Disk 3 of 3).adf"), file("Bad.adf")};
+    lib.check_card();
+    CHECK(lib.view().card == Card::State::kMissing && lib.view().folder->entries.empty());
+    card.state = Card::State::kReady;
+    lib.check_card();
+    CHECK(lib.view().card == Card::State::kReady && names(lib.view().folder->entries) == "Games|Workbench.adf|");
+
+    lib.insert("/Workbench.adf");
+    CHECK(disks.state().disks == std::vector<std::string>{"Workbench.adf"} && lib.view().drive_folder.empty());
+    lib.step(1);                       // no set: nothing happens
+    CHECK(disks.state().current == 0 && lib.view().inserting.empty() && lib.view().error.empty());
+
+    // Without opening its folder first
+    lib.insert("/Games/L (Disk 2 of 3).adf");
+    CHECK(disks.state().disks.size() == 3 && disks.state().current == 1 && lib.view().drive_folder == "/Games");
+    CHECK(lib.view().folder->path.empty());
+    lib.step(1);
+    CHECK(disks.state().current == 2);
+    lib.step(1);
+    CHECK(disks.state().current == 0);
+    lib.step(-1);
+    CHECK(disks.state().current == 2);
+
+    // What fails leaves the drive as it is
+    lib.open_folder("/Games");
+    card.broken = {"/Games/Bad.adf"};
+    lib.insert("/Games/Bad.adf");
+    CHECK(lib.view().error == "Bad.adf" && lib.view().inserting.empty() && disks.state().current == 2);
+    lib.insert("/Games/Gone.adf");
+    lib.insert("/Nowhere/x.adf");
+    CHECK(lib.view().error == "x.adf" && disks.state().current == 2);
+    lib.open_folder("/Nowhere");
+    CHECK(lib.view().folder->failed && lib.view().error.empty());
+
+    // A disk of the set that cannot be opened is left out
+    card.broken = {"/Games/L (Disk 2 of 3).adf"};
+    lib.insert("/Games/L (Disk 3 of 3).adf");
+    CHECK(disks.state().disks.size() == 2 && disks.state().current == 1);
+
+    // Taking the card out takes the disk out
+    card.state = Card::State::kMissing;
+    lib.check_card();
+    CHECK(disks.state().current == -1 && lib.view().folder->entries.empty() && lib.view().drive_folder.empty());
+    // but not a disk that is not on the card
+    CHECK(lib.insert_other("Other.adf", std::make_shared<Store>()) && !lib.view().disk_from_card);
+    card.state = Card::State::kReady;
+    lib.check_card();
+    lib.step(1);
+    card.state = Card::State::kUnreadable;
+    lib.check_card();
+    CHECK(disks.state().current == 0 && lib.view().card == Card::State::kUnreadable);
+}
+
+// Writes come in while the original is being copied
+static void test_protected_image() {
+    std::srand(1);
+    for (int round = 0; round < 300; round++) {
+        auto store = std::make_shared<Store>();
+        store->data->resize(20000 + std::rand() % 60000);
+        for (auto &b : *store->data) b = std::rand();
+        const Bytes original = *store->data;
+        Bytes expected = original, copy, piece(4096);
+        ProtectedImage image(store, true);
+        const auto write = [&] {
+            const uint32_t at = std::rand() % (original.size() / 512) * 512;
+            Bytes d(std::min<size_t>((1 + std::rand() % 8) * 512, original.size() - at));
+            for (auto &b : d) b = std::rand();
+            CHECK(image.write(at, d.data(), d.size()));
+            std::copy(d.begin(), d.end(), expected.begin() + at);
+        };
+        CHECK(!image.copy_needed());
+        write();
+        for (;;) {
+            for (int i = std::rand() % 4; i--;) write();
+            CHECK(image.copy_needed());
+            const int n = image.copy_next(piece.data(), piece.size());
+            CHECK(n >= 0);
+            if (!n) break;
+            copy.insert(copy.end(), piece.begin(), piece.begin() + n);
+        }
+        image.stop_copying();
+        write();
+        CHECK(!image.copy_needed() && copy == original && *store->data == expected);
+    }
+}
+
+static void test_backup_and_memory() {
+    Link link;
+    DiskService disks(link);
+    disks.set_write_pause(std::chrono::milliseconds(0));
+    FakeCard card;
+    card.state = Card::State::kReady;
+    card.folders["/"] = {{"Games", 0, true}, {"iGotek", 0, true}, file("One.adf")};
+    card.folders["/Games"] = {file("L (Disk 1 of 2).adf"), file("L (Disk 2 of 2).adf")};
+    std::string saved = "-";
+    Library lib(card, disks);
+    lib.remember("", false, [&](const std::string &p, bool e) { saved = p + (e ? " ejected" : ""); });
+    lib.check_card();
+    CHECK(names(lib.view().folder->entries) == "Games|One.adf|" && disks.state().current < 0 && saved == "-");
+
+    // Finds the first sector of a disk on the stick by its content and changes it
+    const auto amiga_writes = [&](const std::string &path) {
+        auto &data = *card.files[path];
+        std::memcpy(data.data(), "FINDME", 6);
+        uint8_t b[512];
+        for (uint32_t i = 0; i < disks.sector_count(); i++) {
+            CHECK(disks.read(i, b, 1));
+            if (std::memcmp(b, "FINDME", 6)) continue;
+            std::memcpy(b, "CHANGED", 7);
+            CHECK(disks.write(i, b, 1));
+            CHECK(!std::memcmp(data.data(), "CHANGED", 7));   // on the card at once
+            return;
+        }
+        CHECK(!"not found");
+    };
+    lib.insert("/Games/L (Disk 1 of 2).adf");
+    CHECK(saved == "/Games/L (Disk 1 of 2).adf" && !lib.poll());
+    amiga_writes("/Games/L (Disk 2 of 2).adf");
+    int pieces = 0;
+    while (lib.poll()) pieces++;
+    CHECK(pieces > 20);
+    const std::string backup = "/iGotek/Originals/Games/L (Disk 2 of 2).adf";
+    CHECK(card.files.count(backup) && !std::memcmp(card.files[backup]->data(), "FINDME", 6));
+    CHECK(!card.files.count("/iGotek/Originals/Games/L (Disk 1 of 2).adf"));
+    CHECK(card.files[backup]->size() == 901120 && !lib.view().backup_failed);
+
+    // Only the first change makes a copy, also after another insert
+    amiga_writes("/Games/L (Disk 2 of 2).adf");
+    CHECK(!lib.poll());
+    lib.insert("/Games/L (Disk 2 of 2).adf");
+    amiga_writes("/Games/L (Disk 2 of 2).adf");
+    CHECK(!lib.poll() && saved == "/Games/L (Disk 2 of 2).adf");
+    lib.step(1);
+    CHECK(!lib.poll() && saved == "/Games/L (Disk 1 of 2).adf");
+
+    // Changing the disk waits for the copy
+    amiga_writes("/Games/L (Disk 1 of 2).adf");
+    CHECK(lib.poll());
+    lib.insert("/One.adf");
+    CHECK(card.files.count("/iGotek/Originals/Games/L (Disk 1 of 2).adf"));
+    // No space
+    card.space = 100000;
+    amiga_writes("/One.adf");
+    while (lib.poll()) {}
+    CHECK(lib.view().backup_failed && !card.files.count("/iGotek/Originals/One.adf"));
+
+    // Card out and in: the disk is back. Ejected: it stays out
+    card.state = Card::State::kMissing;
+    lib.check_card();
+    CHECK(disks.state().current < 0 && saved == "/One.adf");
+    card.state = Card::State::kReady;
+    lib.check_card();
+    CHECK(disks.state().disks == std::vector<std::string>{"One.adf"});
+    lib.prepare_restart();
+    CHECK(disks.state().current < 0 && saved == "/One.adf");
+    {
+        DiskService d2(link);
+        Library again(card, d2);
+        again.remember(saved, false, nullptr);
+        again.check_card();
+        CHECK(d2.state().current == 0);
+        DiskService d3(link);
+        Library other(card, d3);
+        other.remember("/Not/here.adf", false, nullptr);
+        other.check_card();
+        CHECK(d3.state().current < 0 && other.view().error.empty() && other.view().inserting.empty());
+    }
+    lib.insert("/One.adf");
+    lib.eject();
+    CHECK(saved == "/One.adf ejected");
+}
+
+static void test_restore() {
+    Link link;
+    DiskService disks(link);
+    disks.set_write_pause(std::chrono::milliseconds(0));
+    FakeCard card;
+    card.state = Card::State::kReady;
+    card.folders["/"] = {file("G (Disk 1 of 2).adf"), file("G (Disk 2 of 2).adf")};
+    Library lib(card, disks);
+    lib.check_card();
+    CHECK(!lib.restore_original());
+    lib.insert("/G (Disk 1 of 2).adf");
+    const auto content = [&](const std::string &path) -> Bytes & { return *card.files[path]; };
+    for (size_t i = 0; i < 901120; i++) content("/G (Disk 1 of 2).adf")[i] = i / 512 + i;
+    const Bytes original = content("/G (Disk 1 of 2).adf");
+    CHECK(!lib.view().changed && !lib.restore_original());
+    // Changes many sectors of the first disk, by way of the stick
+    uint8_t b[512];
+    for (uint32_t i = 0, n = 0; i < disks.sector_count(); i++) {
+        CHECK(disks.read(i, b, 1));
+        if (std::memcmp(b, &original[n * 512], 512)) continue;
+        n = (n + 1) % 1760;
+        if (i % 3) continue;
+        std::memset(b, 0xee, sizeof(b));
+        CHECK(disks.write(i, b, 1));
+    }
+    while (lib.poll()) {}
+    CHECK(content("/G (Disk 1 of 2).adf") != original && lib.view().changed);
+    const std::string backup = "/iGotek/Originals/G (Disk 1 of 2).adf";
+    CHECK(content(backup) == original);
+    lib.step(1);
+    CHECK(!lib.view().changed && !lib.restore_original() && disks.state().current == 1);
+    lib.step(1);
+    CHECK(lib.view().changed && lib.restore_original());
+    CHECK(content("/G (Disk 1 of 2).adf") == original && !card.files.count(backup));
+    CHECK(!lib.view().changed && lib.view().error.empty() && lib.view().inserting.empty());
+    CHECK(disks.state().current == 0 && disks.state().disks.size() == 2);
+    // A copy that does not fit is not used, and not lost
+    card.files[backup] = std::make_shared<Bytes>(1000);
+    lib.insert("/G (Disk 1 of 2).adf");
+    CHECK(lib.view().changed && !lib.restore_original() && card.files.count(backup));
+    CHECK(content("/G (Disk 1 of 2).adf") == original && lib.view().error == "G (Disk 1 of 2).adf" && disks.state().current == 0);
+}
+
+// Another disk goes in when the Amiga has finished writing
+static void test_wait(Library &lib, DiskService &disks, FakeCard &card) {
+    const std::string set = "/Games/S (Disk ";
+    card.folders["/Games"] = {file("One.adf"), file("S (Disk 1 of 3).adf"), file("S (Disk 2 of 3).adf"), file("S (Disk 3 of 3).adf")};
+    lib.open_folder("/Games");
+    card.files["/Games/One.adf"] = std::make_shared<Bytes>(901120, 0x55);
+    for (char n : {'1', '2', '3'}) card.files[set + n + " of 3).adf"] = std::make_shared<Bytes>(901120, 0x60 + n);
+    const auto amiga_writes = [&](uint8_t content) {
+        std::string all(disks.sector_count() * 512, 0);
+        CHECK(disks.read(0, (uint8_t *)all.data(), disks.sector_count()));
+        const std::string changed(512, 'x');
+        CHECK(disks.write(all.find(std::string(512, (char)content)) / 512, (const uint8_t *)changed.data(), 1));
+    };
+    const auto wait = [&] {
+        while (disks.just_written()) { while (lib.poll()) {} std::this_thread::sleep_for(std::chrono::milliseconds(10)); }
+        while (lib.poll()) {}
+    };
+    lib.insert("/Games/One.adf");
+    amiga_writes(0x55);
+    lib.insert(set + "1 of 3).adf");
+    while (lib.poll()) {}
+    CHECK(disks.state().disks[0] == "One.adf" && lib.view().waiting == "S (Disk 1 of 3).adf" && lib.view().inserting.empty());
+    wait();
+    CHECK(disks.state().disks.size() == 3 && disks.state().current == 0 && lib.view().waiting.empty() && lib.view().error.empty());
+    CHECK((*card.files["/iGotek/Originals/Games/One.adf"])[0] == 0x55 && (*card.files["/Games/One.adf"])[0] == 'x');
+    // Next, next; back to where it was; or eject instead
+    amiga_writes(0x60 + '1');
+    lib.step(1);
+    lib.step(1);
+    CHECK(disks.state().current == 0 && lib.view().waiting == "S (Disk 3 of 3).adf");
+    wait();
+    CHECK(disks.state().current == 2 && lib.view().waiting.empty());
+    amiga_writes(0x60 + '3');
+    lib.step(1);
+    lib.step(-1);
+    CHECK(lib.view().waiting.empty());
+    wait();
+    CHECK(disks.state().current == 2);
+    amiga_writes(0x60 + '3');
+    lib.step(1);
+    lib.eject();
+    CHECK(lib.view().waiting.empty() && lib.view().ejecting);
+    wait();
+    CHECK(disks.state().current < 0 && !lib.view().ejecting);
+    // The card goes: no more disk that could go in
+    lib.insert("/Games/One.adf");
+    amiga_writes(0x55);
+    lib.insert(set + "1 of 3).adf");
+    lib.take_out();
+    wait();
+    CHECK(disks.state().current < 0 && lib.view().waiting.empty());
+}
+
+// It was ejected when the power went: the Gotek gets it, the Amiga does not
+static void test_ejected_before(FakeCard &card) {
+    card.files["/Games/One.adf"] = std::make_shared<Bytes>(901120, 0x55);
+    for (const bool other : {false, true}) {
+        Link link;
+        DiskService disks(link);
+        Library lib(card, disks);
+        std::string saved = "-";
+        lib.remember("/Games/One.adf", true, [&](const std::string &p, bool e) { saved = p + (e ? " ejected" : ""); });
+        if (other) CHECK(lib.insert_other("One.adf", card.open("/Games/One.adf"), true));
+        else lib.check_card();
+        while (lib.poll()) {}
+        LibraryView v = lib.view();
+        CHECK(disks.state().current < 0 && disks.sector_count() && saved == "-" && !v.disk_from_card && v.error.empty() && v.inserting.empty());
+        std::string all(disks.sector_count() * 512, 0);
+        CHECK(disks.read(0, (uint8_t *)all.data(), disks.sector_count()));
+        const size_t name_at = all.find(std::string("One.adf\\EJ") + '\0') / 512, link_at = all.find("USBLINK2") / 512;
+        CHECK(name_at < disks.sector_count());
+        const auto write = [&](size_t at, std::string b) { b.resize(512); CHECK(disks.write(at, (const uint8_t *)b.data(), 1)); };
+        write(link_at + 1, "report = 1\nejected = yes\nrequest = 0\nreload = no\n");
+        disks.poll();
+        while (lib.poll()) {}
+        CHECK(disks.state().current < 0 && saved == "-");
+        // Put in with the Gotek's buttons: it cuts the mark off
+        const size_t entry = all.find("IMAGE_A CFG");
+        all[entry + 28] = 7;
+        CHECK(disks.write(entry / 512, (const uint8_t *)&all[entry / 512 * 512], 1));
+        write(name_at, "One.adf");
+        write(link_at + 1, "report = 2\nejected = no\nrequest = 0\nreload = no\n");
+        disks.poll();
+        while (lib.poll()) {}
+        CHECK(disks.state().current == 0 && saved == "/Games/One.adf" && lib.view().disk_from_card == !other);
+        // and out again
+        write(link_at + 1, "report = 3\nejected = yes\nrequest = 0\nreload = no\n");
+        disks.poll();
+        while (lib.poll()) {}
+        CHECK(saved == "/Games/One.adf ejected");
+        // iGotek puts it in
+        if (other) CHECK(lib.insert_other("One.adf", card.open("/Games/One.adf")));
+        else lib.insert("/Games/One.adf");
+        CHECK(disks.state().current == 0 && saved == "/Games/One.adf");
+    }
+}
+
+// The Gotek takes the disk out while the stick stays plugged in
+static void test_eject() {
+    Link link;
+    DiskService disks(link);
+    FakeCard card;
+    card.state = Card::State::kReady;
+    card.folders["/"] = {{"Games", 0, true}};
+    card.folders["/Games"] = {file("One.adf")};
+    std::string saved;
+    disks.set_write_pause(std::chrono::milliseconds(0));
+    Library lib(card, disks);
+    lib.remember("", false, [&](const std::string &p, bool e) { saved = p + (e ? " ejected" : ""); });
+    lib.check_card();
+    card.files["/Games/One.adf"] = std::make_shared<Bytes>(901120, 0x55);
+    size_t link_at = 0, name_at = 0, disk_at = 0;
+    const auto insert = [&] {
+        lib.insert("/Games/One.adf");
+        std::string all(disks.sector_count() * 512, 0);
+        CHECK(disks.read(0, (uint8_t *)all.data(), disks.sector_count()));
+        link_at = all.find("USBLINK2") / 512, name_at = all.find("One.adf") / 512, disk_at = all.find(std::string(512, 0x55)) / 512;
+        link.plugged_out = 0;
+    };
+    const auto write = [&](size_t at, std::string b) { b.resize(512); CHECK(disks.write(at, (const uint8_t *)b.data(), 1)); };
+    int request = 0;
+    link.gotek = [&] {
+        write(disk_at, "Last change");
+        write(link_at + 1, "report = 2\nejected = yes\nrequest = " + std::to_string(++request) + "\n");
+    };
+    const auto eject = [&] {
+        write(link_at + 1, "report = 1\nejected = no\nrequest = 0\n");
+        lib.eject();
+        CHECK(!link.plugged_out && disks.state().current < 0 && saved == "/Games/One.adf ejected");
+        const LibraryView v = lib.view();
+        CHECK(!v.disk_from_card && v.drive_folder.empty() && !v.changed && !v.favorite && v.error.empty());
+    };
+    insert();
+    eject();
+    // The original was kept, also from what came at the last moment
+    CHECK(*card.files["/iGotek/Originals/Games/One.adf"] == Bytes(901120, 0x55));
+    CHECK((*card.files["/Games/One.adf"])[0] == 'L');
+    while (lib.poll()) {}
+    CHECK(!lib.view().disk_from_card && saved == "/Games/One.adf ejected");
+    // Put back with the Gotek's buttons
+    write(link_at + 1, "report = 3\nejected = no\nrequest = 1\n");
+    disks.poll();
+    while (lib.poll()) {}
+    CHECK(disks.state().current == 0 && saved == "/Games/One.adf" && !link.plugged_out);
+    CHECK(lib.view().disk_from_card && lib.view().drive_folder == "/Games" && lib.view().changed);
+    // Ejected, and then its card goes, or the place is needed: closed for good
+    eject();
+    card.state = Card::State::kMissing;
+    lib.check_card();
+    CHECK(link.plugged_out && disks.sector_count() == 0);
+    card.state = Card::State::kReady;
+    lib.check_card();
+    CHECK(disks.state().current < 0);
+    card.files["/Games/One.adf"] = std::make_shared<Bytes>(901120, 0x55);
+    request = 2;
+    insert();
+    eject();
+    lib.take_out();
+    CHECK(link.plugged_out && disks.sector_count() == 0);
+    // Not while the Amiga writes, nor shortly after
+    card.files["/Games/One.adf"] = std::make_shared<Bytes>(901120, 0x55);
+    request = 3;
+    insert();
+    disks.set_write_pause(std::chrono::milliseconds(200));
+    write(link_at + 1, "report = 1\nejected = no\nrequest = 0\n");
+    write(disk_at, "Change");
+    CHECK(disks.just_written());
+    lib.eject();
+    for (int i = 0; i < 5; i++) {
+        while (lib.poll()) {}
+        CHECK(disks.state().current == 0 && lib.view().ejecting);
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    write(disk_at + 1, "Another change");
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+    lib.poll();
+    CHECK(lib.view().ejecting);
+    std::this_thread::sleep_for(std::chrono::milliseconds(120));
+    lib.poll();
+    CHECK(!lib.view().ejecting && disks.state().current < 0 && !link.plugged_out);
+    // Unless somebody asks twice, or for another disk
+    link.gotek = nullptr;
+    insert();
+    write(disk_at + 2, "Change");
+    lib.eject();
+    CHECK(lib.view().ejecting && disks.state().current == 0);
+    lib.eject();
+    CHECK(!lib.view().ejecting && disks.state().current < 0);
+    insert();
+    write(disk_at + 2, "Change");
+    lib.eject();
+    lib.insert("/Games/One.adf");
+    CHECK(!lib.view().ejecting && lib.view().waiting == "One.adf" && disks.just_written());
+    lib.insert("/Games/One.adf");
+    CHECK(lib.view().waiting.empty() && !disks.just_written());
+    while (lib.poll()) {}
+    CHECK(disks.state().current == 0);
+    lib.take_out();
+    test_wait(lib, disks, card);
+    // A Gotek without this: unplugged as ever
+    link.gotek = nullptr;
+    card.files["/Games/One.adf"] = std::make_shared<Bytes>(901120, 0x55);
+    insert();
+    lib.eject();
+    CHECK(link.plugged_out && disks.sector_count() == 0 && saved == "/Games/One.adf ejected");
+    test_ejected_before(card);
+}
+
+static void test_lists_and_search() {
+    using List = LibraryView::List;
+    Link link;
+    DiskService disks(link);
+    FakeCard card;
+    card.state = Card::State::kReady;
+    card.folders["/"] = {{"Games", 0, true}, {"iGotek", 0, true}, file("Workbench 1.3.adf")};
+    card.folders["/Games"] = {{"Adventure", 0, true}, file("Pinball Dreams (Disk 1 of 2).adf"), file("Pinball Dreams (Disk 2 of 2).adf"), file("Garçon.adf")};
+    card.folders["/Games/Adventure"] = {file("GARÇON 2.adf"), file("Monkey Island.adf")};
+    card.folders["/iGotek"] = {file("Hidden Pinball.adf")};
+    card.files["/iGotek/Favorites.txt"] = std::make_shared<Bytes>(Bytes{'/', 'O', '.', 'a', 'd', 'f', '\n', 'x', '\n', '\r', '\n'});
+    {
+        Library lib(card, disks);
+        lib.check_card();
+        CHECK(names(lib.list(List::kFavorites)) == "O.adf|" && lib.list(List::kRecent).empty());
+        lib.set_favorite("/O.adf", false);
+        lib.insert("/Workbench 1.3.adf");
+        CHECK(!lib.view().favorite);
+        lib.open_list(List::kFavorites);
+        lib.set_favorite("/Workbench 1.3.adf", true);
+        lib.set_favorite("/Games/Pinball Dreams (Disk 2 of 2).adf", true);
+        lib.set_favorite("/Games/Pinball Dreams (Disk 1 of 2).adf", true);
+        CHECK(lib.view().favorite && names(lib.view().folder->entries) == "Pinball Dreams (Disk 1 of 2).adf|Workbench 1.3.adf|");
+        CHECK(lib.view().folder->path_of(lib.view().folder->entries[0]) == "/Games/Pinball Dreams (Disk 1 of 2).adf");
+        lib.insert("/Games/Pinball Dreams (Disk 2 of 2).adf");
+        CHECK(lib.view().favorite);
+        lib.step(1);
+        lib.poll();
+        CHECK(lib.view().favorite);     // the set is
+        lib.insert("/Games/Pinball Dreams (Disk 1 of 2).adf");
+        CHECK(names(lib.list(List::kRecent)) == "Pinball Dreams (Disk 1 of 2).adf|Workbench 1.3.adf|");
+        lib.insert("/Games/Garçon.adf");
+        CHECK(!lib.view().favorite);
+    }
+    // They are still there after a restart, and after a change of cards
+    Library lib(card, disks);
+    lib.check_card();
+    CHECK(names(lib.list(List::kRecent)) == "Garçon.adf|Pinball Dreams (Disk 1 of 2).adf|Workbench 1.3.adf|");
+    lib.set_favorite("/Workbench 1.3.adf", false);
+    CHECK(names(lib.list(List::kFavorites)) == "Pinball Dreams (Disk 1 of 2).adf|");
+    for (int i = 0; i < 30; i++) {
+        const std::string name = "New " + std::string(1, 'A' + i) + ".adf";
+        card.folders["/"].push_back(file(name));
+        lib.open_folder("");
+        lib.insert("/" + name);
+    }
+    CHECK(lib.list(List::kRecent).size() == Library::kMaxRecent);
+
+    std::vector<CardEntry> found;
+    CHECK(!lib.search("pinball", found) && found.empty());
+    lib.open_search("pinball");
+    CHECK(lib.view().folder->searching);
+    while (lib.poll()) {}
+    CHECK(!lib.view().folder->searching && names(lib.view().folder->entries) == "Pinball Dreams (Disk 1 of 2).adf|");
+    const auto find = [&](const char *words) { found.clear(); CHECK(lib.search(words, found)); return names(found); };
+    CHECK(find("dreams PIN") == "Pinball Dreams (Disk 1 of 2).adf|" && find("garçon") == "GARÇON 2.adf|Garçon.adf|");
+    CHECK(find("games monkey") == "Monkey Island.adf|" && find("games") == "Games|" && find("  ").empty() && find("xyz").empty());
+    CHECK(find("advent") == "Adventure|" && found[0].folder && found[0].from == "/Games");
+    // A new file
+    card.folders["/"].push_back(file("Pinball Fantasies.adf"));
+    lib.forget_index();
+    lib.search("pinball", found);
+    while (lib.poll()) {}
+    CHECK(find("pinball") == "Pinball Dreams (Disk 1 of 2).adf|Pinball Fantasies.adf|");
+    CHECK(lib.view().any_favorites && lib.view().any_recent);
+    card.state = Card::State::kMissing;
+    lib.check_card();
+    CHECK(lib.list(List::kFavorites).empty() && !lib.poll());
+    CHECK(!lib.view().any_favorites && !lib.view().any_recent);
+}
+
+int main() {
+    test_protected_image();
+    test_backup_and_memory();
+    test_names();
+    test_order_and_sets();
+    test_library();
+    test_restore();
+    test_eject();
+    test_lists_and_search();
+    std::puts("library: all tests passed");
+}

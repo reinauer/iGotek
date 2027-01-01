@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up iGotek</title>
+<style>
+* { box-sizing: border-box }
+body { margin: 0; background: #aaa; color: #000; font: 17px/1.4 system-ui, sans-serif }
+header { padding: 14px 24px; display: flex; align-items: center; gap: 12px; background: #68b }
+header b { font-size: 20px }
+header, button { box-shadow: inset 1px 1px #fff, inset -1px -1px #000 }
+main { max-width: 480px; margin: 0 auto; padding: 0 24px 32px }
+h1 { margin: 32px 0 20px; font-size: 36px; line-height: 1.1 }
+button { min-height: 52px; padding: 0 16px; border: 0; background: #aaa; color: #000; font: inherit; font-weight: 600 }
+button:active { box-shadow: inset 1px 1px #000, inset -1px -1px #fff }
+.network { display: flex; width: 100%; align-items: center; justify-content: space-between; box-shadow: none; font-weight: 500; text-align: left }
+.network[aria-pressed=true] { background: #68b; font-weight: 600 }
+.network small { font-size: 15px; font-weight: 400 }
+#join { width: 100%; margin-top: 16px; background: #68b }
+label { display: block; margin-top: 16px }
+input { display: block; width: 100%; height: 52px; margin-top: 6px; padding: 0 14px; border: 0; border-radius: 0; background: #fff; color: #000; box-shadow: inset 1px 1px #000, inset -1px -1px #fff; font: inherit }
+#problem { padding: 14px; background: #fff; font-weight: 600 }
+[hidden] { display: none !important }
+</style>
+</head>
+<body>
+<header><svg viewBox="5 9 106 46" width="53" height="23" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round" aria-hidden="true"><path d="M8 22h22M8 32h22M8 42h22"/><rect x="34" y="12" width="40" height="40" rx="4"/><path d="M78 32h30"/><path d="M98 24l8 8-8 8" stroke-linejoin="round"/></svg><span><b>iGotek</b> by busterlabs</span></header>
+<main>
+<div id="choose">
+<h1>Choose your Wi-Fi</h1>
+<p id="problem" role="alert" hidden></p>
+<div id="networks">Searching…</div>
+<button id="again">Scan again</button>
+<form id="form" hidden><label id="key"><span id="key-text"></span><input id="password" type="password" autocomplete="off" minlength="8" maxlength="63"></label><button id="join">Connect</button></form>
+</div>
+<div id="wait" hidden><h1 id="wait-title"></h1><p id="wait-text"></p></div>
+</main>
+<script>
+const $ = id => document.getElementById(id)
+let chosen
+const problem = text => { $('problem').textContent = text; $('problem').hidden = !text }
+async function scan() {
+  $('networks').textContent = 'Searching…'
+  $('form').hidden = true
+  let list = []
+  try { list = (await (await fetch('/api/v1/networks')).json()).networks } catch {}
+  $('networks').textContent = list.length ? '' : 'No networks found.'
+  for (const n of list) {
+    const b = document.createElement('button'), name = document.createElement('span'), signal = document.createElement('small')
+    b.className = 'network'
+    b.setAttribute('aria-pressed', false)
+    name.textContent = n.name
+    signal.textContent = n.signal > -60 ? 'Strong' : n.signal > -75 ? 'Fair' : 'Weak'
+    b.append(name, signal)
+    b.onclick = () => {
+      for (const o of document.querySelectorAll('.network')) o.setAttribute('aria-pressed', o === b)
+      chosen = n
+      $('form').hidden = false
+      $('key').hidden = n.open
+      $('key-text').textContent = 'Password for ' + n.name
+      $('password').required = !n.open
+      $('password').value = ''
+      if (!n.open) $('password').focus()
+    }
+    $('networks').append(b)
+  }
+}
+function wait(title, text) {
+  $('choose').hidden = !!title
+  $('wait').hidden = !title
+  $('wait-title').textContent = title
+  $('wait-text').textContent = text
+}
+$('again').onclick = scan
+$('form').onsubmit = async e => {
+  e.preventDefault()
+  problem('')
+  wait('Connecting to ' + chosen.name, 'This can take half a minute. If your phone leaves the network of iGotek, look at the screen of iGotek.')
+  try {
+    const r = await fetch('/api/v1/network', {method: 'POST', headers: {'X-iGotek': '1'},
+      body: JSON.stringify({name: chosen.name, password: chosen.open ? '' : $('password').value})})
+    if (!r.ok) { problem(await r.text()); return wait('') }
+  } catch {}
+  for (let i = 0; i < 60; i++) {
+    await new Promise(r => setTimeout(r, 1000))
+    let n
+    try { n = (await (await fetch('/api/v1/state', {signal: AbortSignal.timeout(3000)})).json()).network } catch { continue }
+    if (n.mode === 'connected') return wait('Connected', `This setup network now switches off. Go back to your own Wi-Fi and open http://${n.host}.local or http://${n.address}`)
+    if (n.error) { problem(n.error); return wait('') }
+  }
+  problem('This took too long. Please try again.')
+  wait('')
+}
+scan()
+</script>
+</body>
+</html>
