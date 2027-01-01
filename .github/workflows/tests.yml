@@ -1,5 +1,8 @@
 name: Tests
-on: [push, pull_request]
+on:
+  push:
+  pull_request:
+  workflow_dispatch:    # released.yml uses it
 jobs:
   host:
     runs-on: ubuntu-24.04
@@ -54,7 +57,7 @@ jobs:
           build-${{ matrix.board }}/partition_table/partition-table.bin
   installer:
     needs: [host, screen, gotek, firmware]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -77,7 +80,15 @@ jobs:
       with:
         name: flashfloppy
         path: build-flashfloppy
-    - run: installer/make.py --same-version
+    # The page offers the last release, and this build as experimental if it is newer
+    - run: |
+        version=$(gh release view --json tagName --jq .tagName)
+        gh release download "$version" --dir build-release
+        ahead=$(gh api "repos/$GITHUB_REPOSITORY/compare/$version...$GITHUB_SHA" --jq .ahead_by)
+        [ "$ahead" = 0 ] && newer= || newer=--newer
+        installer/make.py --same-version --release build-release $newer
+      env:
+        GH_TOKEN: ${{ github.token }}
     - uses: actions/upload-pages-artifact@v4
       with:
         path: build-installer
@@ -105,6 +116,6 @@ jobs:
         name: flashfloppy
         path: build-flashfloppy
     - run: installer/make.py --same-version
-    - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "iGotek $GITHUB_REF_NAME" build-installer/update/*
+    - run: gh release create "$GITHUB_REF_NAME" --draft --verify-tag --title "iGotek $GITHUB_REF_NAME" build-installer/update/* build-installer/igotek-installer.zip
       env:
         GH_TOKEN: ${{ github.token }}

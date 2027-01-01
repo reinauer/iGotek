@@ -17,6 +17,7 @@ namespace {
 
 constexpr char kTag[] = "update";
 constexpr char kReleases[] = "https://github.com/reinauer/iGotek/releases/latest/download/";
+// Experimental builds: the last one of main, or the release if that is newer
 constexpr char kTestVersions[] = "https://reinauer.github.io/iGotek/update/";
 constexpr char kTestSetting[] = "test_versions";
 constexpr size_t kPiece = 16384;       // the main task is busy for that long

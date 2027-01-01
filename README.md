@@ -93,7 +93,8 @@ the Amiga writes a lot at once, a few blocks on the disk can end up wrong. We ha
 
 If a new version of iGotek does not start properly, the old one comes back by
 itself. The web page can also install a file, such as your own `igotek.bin`. With
-"test versions" it offers what was last built on GitHub, released or not.
+"Experimental builds" it offers the last build from `main`, if that is newer than the
+release. The page for installing has the same choice.
 
 ## Box pictures
 
@@ -138,7 +139,7 @@ The pages of the touch screen are tested there, too, and drawn as pictures:
 
 Push a tag such as `v1.0`. GitHub builds everything and makes a draft of the
 release, with all files that iGotek looks for. It is offered to everybody once you
-publish the draft.
+publish the draft. The page for installing follows a few minutes later.
 
 ## License
 

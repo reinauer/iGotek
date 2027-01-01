@@ -2,7 +2,9 @@
 """Makes the web installer from the firmware in build-*:
     installer/make.py            put it into build-installer
     installer/make.py --serve    and open it on this computer
-With --same-version it fails if the firmware is not all from this commit."""
+With --same-version it fails if the firmware is not all from this commit.
+For the public page, --release <folder> has the files of the last release. That is
+what people get, and with --newer they can choose the firmware from build-*, too."""
 import functools, http.server, json, pathlib, shutil, subprocess, sys, webbrowser
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -18,6 +20,7 @@ def version_of(board):
 
 
 def make():
+    release = pathlib.Path(sys.argv[sys.argv.index('--release') + 1]).resolve() if '--release' in sys.argv else None
     versions = {board: version_of(board) for board in BOARDS if (ROOT / f'build-{board}/flash_args').exists()}
     if not versions: sys.exit('No firmware found. Build it first: ./build.sh jc3248')
     version = next(iter(versions.values()))
@@ -29,10 +32,16 @@ def make():
     SITE.mkdir()
     shutil.copy(ROOT / 'installer/index.html', SITE)
     write_licenses(SITE)
+    if release:
+        shutil.unpack_archive(release / 'igotek-installer.zip', SITE / 'firmware')
+        if '--newer' not in sys.argv:
+            shutil.copytree(release, SITE / 'update', ignore=shutil.ignore_patterns('*.zip'))
+            print('Installer with the release only, in', SITE)
+            return
     made = []
     for board in versions:
         name, build = BOARDS[board], ROOT / f'build-{board}'
-        out = SITE / 'firmware' / board
+        out = SITE / ('experimental' if release else 'firmware') / board
         out.mkdir(parents=True)
         parts = []
         for line in (build / 'flash_args').read_text().splitlines():
@@ -46,6 +55,7 @@ def make():
             'builds': [{'chipFamily': 'ESP32-S3', 'parts': parts}]}, indent=2))
         made.append(board)
     make_updates(version, made)
+    if not release: shutil.make_archive(str(SITE / 'igotek-installer'), 'zip', SITE / 'firmware')    # belongs into a release
     print('Installer', version, 'for', ', '.join(made), 'in', SITE)
 
 
@@ -56,7 +66,8 @@ def write_licenses(folder):
 
 
 def make_updates(version, boards):
-    """The files that iGotek looks for on GitHub, see online_update.h. The same
+    """The files that iGotek looks for on GitHub, see online_update.h. On our page
+    they are for those who want experimental builds. The same
     ones belong into a release, and so do the .hex files, which are for people."""
     out = SITE / 'update'
     out.mkdir()

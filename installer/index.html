@@ -16,7 +16,7 @@ h3 { margin: 40px 0 0; font-size: 22px }
 .boards { display: flex; flex-wrap: wrap; gap: 24px; margin-top: 32px }
 .board { flex: 1 1 320px; min-width: 0; padding: 32px; display: flex; flex-direction: column; align-items: center; text-align: center }
 svg { width: 100%; max-width: 300px }
-esp-web-install-button { display: block; width: 100%; margin-top: 24px; --esp-tools-button-color: #23418c }
+.install { display: block; width: 100%; margin-top: 24px; --esp-tools-button-color: #23418c }
 button { width: 100%; height: 60px; border: 0; background: #68b; color: #000; font: inherit; font-size: 19px; font-weight: 600; cursor: pointer }
 button:active { box-shadow: inset 1px 1px #000, inset -1px -1px #fff }
 button:disabled { background: #aaa; color: #555; cursor: default }
@@ -25,13 +25,17 @@ ol { margin: 12px 0 0; padding-left: 24px }
 #problem { padding: 16px; background: #fff; font-weight: 600 }
 footer { margin-top: 40px; font-size: 16px }
 a { color: inherit }
+label { cursor: pointer }
+input { width: 20px; height: 20px; margin: 0 8px 0 0; vertical-align: -3px; accent-color: #23418c }
 </style>
 </head>
 <body>
 <header>iGotek</header>
 <main>
 <h1>Install iGotek</h1>
-<p>Connect your board to this computer by USB and pick it below. This is an early test version.</p>
+<p>Connect your board to this computer by USB and pick it below.</p>
+<p><label><input id="experimental" type="checkbox"> Experimental builds: newer than the release, but hardly tested</label></p>
+<p id="none-newer" role="status" hidden>There is no newer build than the release at the moment.</p>
 <p id="problem" role="alert" hidden></p>
 
 <div class="boards">
@@ -92,19 +96,32 @@ Object.defineProperty(window, 'esploader', {
 </script>
 <script type="module">
 if (!('serial' in navigator)) problem('This browser cannot install to a board. Use Chrome or Edge on a computer.')
-for (const section of document.querySelectorAll('.board')) {
-  const path = `firmware/${section.dataset.board}/manifest.json`
+const boards = [...document.querySelectorAll('.board')]
+const load = async (folder, board) => {
+  const path = `${folder}/${board.dataset.board}/manifest.json`
   const manifest = await fetch(path, {cache: 'no-cache'}).then(r => r.ok ? r.json() : null).catch(() => null)
-  const button = document.createElement('button')
-  button.textContent = manifest ? `Install version ${manifest.version}` : 'Not built'
-  button.disabled = !manifest || !('serial' in navigator)
-  if (button.disabled) { button.style.marginTop = '24px'; section.append(button); continue }
-  const install = document.createElement('esp-web-install-button')
-  install.manifest = path
-  button.slot = 'activate'
-  install.append(button)
-  section.append(install)
+  return manifest && {path, text: folder === 'experimental' ? `Install build ${manifest.version}` : `Install version ${manifest.version}`}
 }
+const released = await Promise.all(boards.map(b => load('firmware', b)))
+const builds = await Promise.all(boards.map(b => load('experimental', b)))    // only there if newer
+const experimental = document.getElementById('experimental')
+const show = () => {
+  document.getElementById('none-newer').hidden = !experimental.checked || builds.some(b => b)
+  boards.forEach((board, i) => {
+    board.querySelector('.install')?.remove()
+    const choice = experimental.checked && builds[i] || released[i]
+    const button = document.createElement('button')
+    button.textContent = choice ? choice.text : 'Not built'
+    button.disabled = !choice || !('serial' in navigator)
+    const install = document.createElement(button.disabled ? 'div' : 'esp-web-install-button')
+    install.className = 'install'
+    if (!button.disabled) { install.manifest = choice.path; button.slot = 'activate' }
+    install.append(button)
+    board.append(install)
+  })
+}
+experimental.onchange = show
+show()
 </script>
 </body>
 </html>

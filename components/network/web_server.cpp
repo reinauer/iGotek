@@ -518,7 +518,7 @@ esp_err_t post_update(httpd_req_t *r) {
 }
 
 // {"what": "check", "igotek" or "gotek"}, for updates from GitHub. The state
-// tells how it goes. With "test": true or false it looks for test versions, or not.
+// tells how it goes. With "test": true or false it looks for experimental builds, or not.
 // "other": true is for a Gotek that never reported, as it has another firmware
 esp_err_t post_online_update(httpd_req_t *r) {
     const Json json = body(r);
