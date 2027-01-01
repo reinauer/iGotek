@@ -15,7 +15,7 @@ jobs:
     steps:
     - uses: actions/checkout@v6
     - run: cmake -S test/screen -B build-screen && cmake --build build-screen -j4
-    - run: mkdir screens && build-screen/screens screens
+    - run: mkdir -p screens/gel && build-screen/screens screens && build-screen/screens screens/gel gel
     - uses: actions/upload-artifact@v6
       with:
         name: screens
