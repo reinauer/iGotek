@@ -3,17 +3,11 @@
 #pragma once
 
 #include "igotek/disk_service.h"
+#include "igotek/listing.h"
 #include "igotek/protected_image.h"
 #include "igotek/zip.h"
 
 namespace igotek {
-
-struct CardEntry {
-    std::string name;
-    uint32_t size = 0;
-    bool folder = false;
-    std::string from = {};             // the folder it is in, for lists from all over the card
-};
 
 // A new file. Unless it is finished, it is gone when this object is.
 class NewFile {
@@ -23,6 +17,14 @@ public:
     virtual bool finish() = 0;
 };
 
+class FolderReader {
+public:
+    virtual ~FolderReader() = default;
+    // False at the end, or if it fails
+    virtual bool next(CardEntry &entry) = 0;
+    virtual bool failed() const = 0;
+};
+
 // The SD card. Used by one task only, except for the files it has opened.
 class Card {
 public:
@@ -30,8 +32,8 @@ public:
     virtual ~Card() = default;
     // Notices when a card comes or goes
     virtual State check() = 0;
-    // Paths start with "/". All entries, in any order
-    virtual bool list(const std::string &path, std::vector<CardEntry> &out) = 0;
+    // Paths start with "/". All entries, in any order. Null if there is no such folder
+    virtual std::unique_ptr<FolderReader> read_folder(const std::string &path) = 0;
     virtual std::shared_ptr<ImageStore> open(const std::string &path) = 0;
     virtual bool exists(const std::string &path) = 0;
     // Makes the folders on the way to it, too. Replaces an old file, once the
@@ -40,38 +42,8 @@ public:
     virtual bool remove(const std::string &path) = 0;
 };
 
-// "Lemmings (Disk 1 of 2)[a].adf" has the title "Lemmings", number 1 and the
-// version "[a]". The disks of flashfloppy-autoswap are called "Lemmings (01).adf"
-// and "Lemmings (Save).adf".
-struct DiskName {
-    static constexpr int kNone = -1, kSave = 1000;
-    std::string title;
-    int number = kNone;
-    std::string version = {};
-    int total = 0;                     // "of 2", or 0
-    bool numbered() const { return number != kNone; }
-};
-DiskName parse_disk_name(const std::string &name);
-std::string without_extension(const std::string &name);
-
-// Removes what the Gotek cannot use and hidden files, and sorts the rest as
-// people do: folders first, "Disk 2" before "Disk 10"
-void tidy(std::vector<CardEntry> &entries);
-// All disks that belong to the same title as this one, in order
-std::vector<CardEntry> find_set(const std::vector<CardEntry> &entries, const std::string &name);
-
 struct LibraryView {
-    // The user's favorites, and what was in the drive before, are lists like a folder
-    enum class List { kFolder, kFavorites, kRecent, kFound };
-    struct Folder {
-        List list = List::kFolder;
-        std::string path;              // "" is the card itself. Or what was searched for
-        std::vector<CardEntry> entries;
-        bool failed = false;           // could not be read
-        bool searching = false;        // there may be more
-        // Path of an entry
-        std::string path_of(const CardEntry &e) const { return (list == List::kFolder ? path : e.from) + "/" + e.name; }
-    };
+    using List = Folder::List;
     Card::State card = Card::State::kMissing;
     std::shared_ptr<const Folder> folder;   // never null
     bool disk_from_card = false;
@@ -98,6 +70,9 @@ public:
     // written to them. The ZIP files are never changed
     static constexpr char kUnpacked[] = "/iGotek/Unpacked";
     static constexpr char kFavorites[] = "/iGotek/Favorites.txt", kRecent[] = "/iGotek/Recent.txt";
+    // Large folders take long to read, so what is in them is kept
+    static constexpr char kLists[] = "/iGotek/Lists";
+    static constexpr size_t kLarge = 1000;
     static constexpr size_t kMaxRecent = 20, kMaxFavorites = 500, kMaxFound = 200;
 
     Library(Card &card, DiskService &disks);
@@ -114,18 +89,20 @@ public:
     void check_card();
     // As often as possible. True if there is more to do right now
     bool poll();
-    void open_folder(const std::string &path);
-    // The same content, without showing it on the screen
-    bool list(const std::string &path, std::vector<CardEntry> &out);
+    // With a title: only this game in it
+    void open_folder(const std::string &path, const std::string &game = "", bool all_files = false);
+    // The same content, without showing it on the screen. While it is being read, ask
+    // again: poll() goes on with it
+    std::shared_ptr<const Folder> folder(const std::string &path, const std::string &game = "", bool all_files = false);
     // Favorites or recent disks: the first disk of each set
-    std::vector<CardEntry> list(LibraryView::List list) const;
+    std::vector<FolderRow> list(LibraryView::List list) const;
     void open_list(LibraryView::List list);
-    // Disks and folders with all these words in their names, wherever on the card.
+    // Games and folders with all these words in their names, wherever on the card.
     // It takes a while before all are found: poll() goes on with it. False: not yet
-    bool search(const std::string &words, std::vector<CardEntry> &out);
+    bool search(const std::string &words, std::vector<FolderRow> &out);
     void open_search(const std::string &words);
     // A file has come to the card
-    void forget_index();
+    void add_file(const std::string &path, uint32_t size);
     void set_favorite(const std::string &path, bool on);
     // Of the disk in the drive: undoes all that the Amiga has written to it
     bool restore_original();
@@ -182,7 +159,47 @@ private:
     void write_list(const char *file, const std::vector<std::string> &paths);
     void add_recent(const std::string &path);
     void show_list(LibraryView::List list);
-    bool index_more();                 // one folder; false if there is nothing to do
+
+    // A folder that was read, or is being read
+    struct Known {
+        std::string path;
+        std::shared_ptr<const Folder> folder;
+        bool complete = false;
+        unsigned used = 0;             // the larger the later
+    };
+    struct Job {
+        enum class What { kRead, kLoad, kCheck };
+        What what;
+        std::string path;
+        std::unique_ptr<FolderReader> reader;
+        std::shared_ptr<ImageStore> list;   // from the last time
+        uint32_t at = 0, end = 0;      // in it
+        std::string rest;              // the beginning of a name
+        Listing files;
+        Fingerprint print, saved;      // print: of what was read
+        size_t show_at = kLarge;       // with so many, what there is so far
+        bool in_silence = false;       // what is shown is nearly right
+    };
+    struct Search {
+        std::string words;
+        std::vector<std::string> todo; // folders
+        std::vector<FolderRow> found;
+        unsigned used = 0;
+    };
+    Known *known(const std::string &path);
+    std::shared_ptr<const Folder> read(const std::string &path);
+    void start(const std::string &path);
+    void work(Job &job);               // a piece. It removes the job when it is done
+    void publish(const Job &job, bool complete, bool failed = false);
+    void forget_old();
+    bool read_more();                  // a piece; false if there is nothing to do
+    bool save_more();
+    bool search_more(Search &s);       // one folder; false if that has to be read first
+    void forget_all();
+    std::string list_file(const std::string &path) const;
+    // Header of a list from the last time. Null if there is none
+    std::shared_ptr<ImageStore> open_list_file(const std::string &path, Fingerprint &print, uint32_t &names, uint32_t &offsets);
+    std::vector<CardEntry> find_entries(const std::string &folder, const std::string &name);
 
     Card &card_;
     DiskService &disks_;
@@ -202,12 +219,21 @@ private:
     std::vector<std::string> favorites_, recent_;
     std::string shown_;                // path of the disk that show_disk() was about
     bool shown_changed_ = false;
-    // Everything on the card: a path per line, folders with "/" at the end. In one
-    // piece, as many small ones take the memory that others need. Made at the first search
-    std::string index_;
-    std::vector<std::string> to_index_;
-    size_t indexed_ = 0;               // folders
-    bool index_done_ = false;
+    Card::State state_ = Card::State::kMissing;
+    std::vector<Known> known_;
+    std::vector<std::unique_ptr<Job>> jobs_;   // the last one is next
+    std::vector<std::string> checked_; // large folders, since the card is here
+    std::vector<Search> searches_;     // of the screen and of the web page
+    unsigned uses_ = 0;
+    struct Saving {
+        std::shared_ptr<const Folder> folder;
+        Fingerprint print;
+        std::unique_ptr<NewFile> file;
+        size_t at = 0;
+        uint32_t names = 0;            // bytes
+        int phase = 0;
+    };
+    std::unique_ptr<Saving> saving_;
     SaveLastDisk save_last_disk_;
     mutable std::mutex mutex_;         // protects view_
     LibraryView view_;

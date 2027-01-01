@@ -85,6 +85,33 @@ private:
     bool open_ = false;
 };
 
+class FolderOnCard : public FolderReader {
+public:
+    explicit FolderOnCard(const std::string &path) { open_ = f_opendir(&folder_, path.c_str()) == FR_OK; }
+    ~FolderOnCard() override {
+        if (open_ && same_card()) f_closedir(&folder_);
+    }
+    bool is_open() const { return open_; }
+    bool next(CardEntry &e) override {
+        do {
+            failed_ = !same_card() || f_readdir(&folder_, &info_) != FR_OK;
+            if (failed_ || !info_.fname[0]) return false;
+        } while (info_.fattrib & (AM_HID | AM_SYS));
+        // Larger ones are of no use to the Gotek
+        e = {info_.fname, info_.fsize > UINT32_MAX ? 0 : (uint32_t)info_.fsize, (info_.fattrib & AM_DIR) != 0};
+        return true;
+    }
+    bool failed() const override { return failed_; }
+
+private:
+    bool same_card() const { return card && !gone && generation_ == generation; }
+
+    const unsigned generation_ = generation;
+    FF_DIR folder_ = {};
+    FILINFO info_ = {};
+    bool open_ = false, failed_ = false;
+};
+
 }  // namespace
 
 Card::State SdCard::check() {
@@ -122,18 +149,10 @@ Card::State SdCard::check() {
     return State::kReady;
 }
 
-bool SdCard::list(const std::string &path, std::vector<CardEntry> &out) {
-    if (!card || gone) return false;
-    FF_DIR folder;
-    if (f_opendir(&folder, (drive + path).c_str()) != FR_OK) return false;
-    FILINFO info;
-    FRESULT result;
-    while ((result = f_readdir(&folder, &info)) == FR_OK && info.fname[0]) {
-        if (info.fattrib & (AM_HID | AM_SYS)) continue;
-        out.push_back({info.fname, (uint32_t)info.fsize, (info.fattrib & AM_DIR) != 0});
-    }
-    f_closedir(&folder);
-    return result == FR_OK;
+std::unique_ptr<FolderReader> SdCard::read_folder(const std::string &path) {
+    if (!card || gone) return nullptr;
+    auto folder = std::make_unique<FolderOnCard>(drive + path);
+    return folder->is_open() ? std::move(folder) : nullptr;
 }
 
 std::shared_ptr<ImageStore> SdCard::open(const std::string &path) {

@@ -39,10 +39,17 @@ struct FakeCard : Card {
     std::map<std::string, std::shared_ptr<Bytes>> files;   // those with content
     size_t space = 100 << 20;
     State check() override { return state; }
-    bool list(const std::string &path, std::vector<CardEntry> &out) override {
-        if (!folders.count(path)) return false;
-        out = folders[path];
-        return true;
+    struct Reader : FolderReader {
+        std::vector<CardEntry> entries;
+        size_t at = 0;
+        bool next(CardEntry &e) override { return at < entries.size() ? e = entries[at++], true : false; }
+        bool failed() const override { return false; }
+    };
+    std::unique_ptr<FolderReader> read_folder(const std::string &path) override {
+        if (!folders.count(path)) return nullptr;
+        auto r = std::make_unique<Reader>();
+        r->entries = folders[path];
+        return r;
     }
     std::shared_ptr<ImageStore> open(const std::string &path) override {
         if (broken.count(path)) return nullptr;
@@ -72,6 +79,21 @@ static CardEntry file(const std::string &name) { return {name, 901120, false}; }
 static std::string names(const std::vector<CardEntry> &entries) {
     std::string s;
     for (const auto &e : entries) s += e.name + "|";
+    return s;
+}
+
+static std::string names(const Folder &f, const std::string &drive = "") {
+    std::string s;
+    for (size_t i = 0; i < f.rows(); i++) {
+        const FolderRow r = f.row(i, drive);
+        s += (r.here ? "*" : "") + r.name + (r.tap == FolderRow::Tap::kGame ? ">" : r.tap == FolderRow::Tap::kFolder ? "/" : "") + "|";
+    }
+    return s;
+}
+
+static std::string names(const std::vector<FolderRow> &rows) {
+    std::string s;
+    for (const auto &r : rows) s += r.path + (r.tap == FolderRow::Tap::kGame ? ">" + r.game : "") + "|";
     return s;
 }
 
@@ -166,10 +188,10 @@ static void test_library() {
     card.folders["/"] = {{"Games", 0, true}, file("Workbench.adf")};
     card.folders["/Games"] = {file("L (Disk 2 of 3).adf"), file("L (Disk 1 of 3).adf"), file("L (Disk 3 of 3).adf"), file("Bad.adf")};
     lib.check_card();
-    CHECK(lib.view().card == Card::State::kMissing && lib.view().folder->entries.empty());
+    CHECK(lib.view().card == Card::State::kMissing && lib.view().folder->rows() == 0);
     card.state = Card::State::kReady;
     lib.check_card();
-    CHECK(lib.view().card == Card::State::kReady && names(lib.view().folder->entries) == "Games|Workbench.adf|");
+    CHECK(lib.view().card == Card::State::kReady && names(*lib.view().folder) == "Games/|Workbench|");
 
     lib.insert("/Workbench.adf");
     CHECK(disks.state().disks == std::vector<std::string>{"Workbench.adf"} && lib.view().drive_folder.empty());
@@ -206,7 +228,7 @@ static void test_library() {
     // Taking the card out takes the disk out
     card.state = Card::State::kMissing;
     lib.check_card();
-    CHECK(disks.state().current == -1 && lib.view().folder->entries.empty() && lib.view().drive_folder.empty());
+    CHECK(disks.state().current == -1 && lib.view().folder->rows() == 0 && lib.view().drive_folder.empty());
     // but not a disk that is not on the card
     CHECK(lib.insert_other("Other.adf", std::make_shared<Store>()) && !lib.view().disk_from_card);
     card.state = Card::State::kReady;
@@ -262,7 +284,7 @@ static void test_backup_and_memory() {
     Library lib(card, disks);
     lib.remember("", false, [&](const std::string &p, bool e) { saved = p + (e ? " ejected" : ""); });
     lib.check_card();
-    CHECK(names(lib.view().folder->entries) == "Games|One.adf|" && disks.state().current < 0 && saved == "-");
+    CHECK(names(*lib.view().folder) == "Games/|One|" && disks.state().current < 0 && saved == "-");
 
     // Finds the first sector of a disk on the stick by its content and changes it
     const auto amiga_writes = [&](const std::string &path) {
@@ -383,6 +405,7 @@ static void test_restore() {
 static void test_wait(Library &lib, DiskService &disks, FakeCard &card) {
     const std::string set = "/Games/S (Disk ";
     card.folders["/Games"] = {file("One.adf"), file("S (Disk 1 of 3).adf"), file("S (Disk 2 of 3).adf"), file("S (Disk 3 of 3).adf")};
+    for (const auto &e : card.folders["/Games"]) lib.add_file("/Games/" + e.name, e.size);
     lib.open_folder("/Games");
     card.files["/Games/One.adf"] = std::make_shared<Bytes>(901120, 0x55);
     for (char n : {'1', '2', '3'}) card.files[set + n + " of 3).adf"] = std::make_shared<Bytes>(901120, 0x60 + n);
@@ -642,7 +665,7 @@ static void test_lists_and_search() {
     {
         Library lib(card, disks);
         lib.check_card();
-        CHECK(names(lib.list(List::kFavorites)) == "O.adf|" && lib.list(List::kRecent).empty());
+        CHECK(names(lib.list(List::kFavorites)) == "/O.adf|" && lib.list(List::kRecent).empty());
         lib.set_favorite("/O.adf", false);
         lib.insert("/Workbench 1.3.adf");
         CHECK(!lib.view().favorite);
@@ -650,48 +673,48 @@ static void test_lists_and_search() {
         lib.set_favorite("/Workbench 1.3.adf", true);
         lib.set_favorite("/Games/Pinball Dreams (Disk 2 of 2).adf", true);
         lib.set_favorite("/Games/Pinball Dreams (Disk 1 of 2).adf", true);
-        CHECK(lib.view().favorite && names(lib.view().folder->entries) == "Pinball Dreams (Disk 1 of 2).adf|Workbench 1.3.adf|");
-        CHECK(lib.view().folder->path_of(lib.view().folder->entries[0]) == "/Games/Pinball Dreams (Disk 1 of 2).adf");
+        CHECK(lib.view().favorite && names(*lib.view().folder) == "Pinball Dreams|Workbench 1.3|");
+        CHECK(lib.view().folder->row(0).path == "/Games/Pinball Dreams (Disk 1 of 2).adf");
         lib.insert("/Games/Pinball Dreams (Disk 2 of 2).adf");
         CHECK(lib.view().favorite);
         lib.step(1);
         lib.poll();
         CHECK(lib.view().favorite);     // the set is
         lib.insert("/Games/Pinball Dreams (Disk 1 of 2).adf");
-        CHECK(names(lib.list(List::kRecent)) == "Pinball Dreams (Disk 1 of 2).adf|Workbench 1.3.adf|");
+        CHECK(names(lib.list(List::kRecent)) == "/Games/Pinball Dreams (Disk 1 of 2).adf|/Workbench 1.3.adf|");
         lib.insert("/Games/Garçon.adf");
         CHECK(!lib.view().favorite);
     }
     // They are still there after a restart, and after a change of cards
     Library lib(card, disks);
     lib.check_card();
-    CHECK(names(lib.list(List::kRecent)) == "Garçon.adf|Pinball Dreams (Disk 1 of 2).adf|Workbench 1.3.adf|");
+    CHECK(names(lib.list(List::kRecent)) == "/Games/Garçon.adf|/Games/Pinball Dreams (Disk 1 of 2).adf|/Workbench 1.3.adf|");
     lib.set_favorite("/Workbench 1.3.adf", false);
-    CHECK(names(lib.list(List::kFavorites)) == "Pinball Dreams (Disk 1 of 2).adf|");
+    CHECK(names(lib.list(List::kFavorites)) == "/Games/Pinball Dreams (Disk 1 of 2).adf|");
     for (int i = 0; i < 30; i++) {
         const std::string name = "New " + std::string(1, 'A' + i) + ".adf";
         card.folders["/"].push_back(file(name));
-        lib.open_folder("");
+        lib.add_file("/" + name, 901120);
         lib.insert("/" + name);
     }
     CHECK(lib.list(List::kRecent).size() == Library::kMaxRecent);
 
-    std::vector<CardEntry> found;
+    std::vector<FolderRow> found;
     CHECK(!lib.search("pinball", found) && found.empty());
     lib.open_search("pinball");
-    CHECK(lib.view().folder->searching);
+    CHECK(lib.view().folder->reading);
     while (lib.poll()) {}
-    CHECK(!lib.view().folder->searching && names(lib.view().folder->entries) == "Pinball Dreams (Disk 1 of 2).adf|");
+    CHECK(!lib.view().folder->reading && names(*lib.view().folder) == "Pinball Dreams|");
     const auto find = [&](const char *words) { found.clear(); CHECK(lib.search(words, found)); return names(found); };
-    CHECK(find("dreams PIN") == "Pinball Dreams (Disk 1 of 2).adf|" && find("garçon") == "GARÇON 2.adf|Garçon.adf|");
-    CHECK(find("games monkey") == "Monkey Island.adf|" && find("games") == "Games|" && find("  ").empty() && find("xyz").empty());
-    CHECK(find("advent") == "Adventure|" && found[0].folder && found[0].from == "/Games");
+    CHECK(find("dreams PIN") == "/Games/Pinball Dreams (Disk 1 of 2).adf|" && find("garçon") == "/Games/Adventure/GARÇON 2.adf|/Games/Garçon.adf|");
+    CHECK(find("games monkey") == "/Games/Adventure/Monkey Island.adf|" && find("games") == "/Games|" && find("  ").empty() && find("xyz").empty());
+    CHECK(find("advent") == "/Games/Adventure|" && found[0].tap == FolderRow::Tap::kFolder && found[0].from == "/Games");
     // A new file
     card.folders["/"].push_back(file("Pinball Fantasies.adf"));
-    lib.forget_index();
+    lib.add_file("/Pinball Fantasies.adf", 901120);
     lib.search("pinball", found);
     while (lib.poll()) {}
-    CHECK(find("pinball") == "Pinball Dreams (Disk 1 of 2).adf|Pinball Fantasies.adf|");
+    CHECK(find("pinball") == "/Games/Pinball Dreams (Disk 1 of 2).adf|/Pinball Fantasies.adf|");
     CHECK(lib.view().any_favorites && lib.view().any_recent);
     card.state = Card::State::kMissing;
     lib.check_card();
@@ -769,7 +792,7 @@ static void test_zip() {
     lib.remember("", false, save);
     lib.check_card();
     lib.open_folder("/T");
-    CHECK(lib.view().folder->entries.size() == 9);
+    CHECK(names(*lib.view().folder) == "Broken|Junk|Plain|Short|Text|Tiny|X|");
     // What the Gotek sees: where the disks begin on the stick
     const auto find = [&](const Bytes &disk) {
         Bytes piece(4096);
@@ -860,7 +883,139 @@ static void test_zip() {
     for (const auto &[path, data] : originals) CHECK(files.count(path) && *files[path] == *data);
 }
 
+static void test_rows() {
+    Folder f;
+    f.path = "/G";
+    for (const char *n : {"B (1990)(X)(Disk 1 of 2).adf", "B (1990)(X)(Disk 2 of 2).adf", "B (1990)(X)(Disk 1 of 2)[a].adf",
+                          "B (1990)(X)(Disk 2 of 2)[a].adf", "B (1991)(Y).adf", "b.adf", "B 2 (1992).adf", "Big.adf", "Éa.adf", "7 Up (1990).adf"})
+        CHECK(f.files.add(n, 901120, false));
+    f.files.add("Zoo", 0, true);
+    f.files.sort();
+    f.make_rows();
+    CHECK(names(f) == "Zoo/|7 Up|B>|B 2|Big|Éa|");
+    size_t at = f.row_of("B");
+    CHECK(f.row(at).name == "B" && f.row(at).versions == 4 && f.row_of("big") == f.rows() - 2);
+    const Folder game = f.only("B", false);
+    CHECK(game.rows() == 5 && game.row(4).tap == FolderRow::Tap::kAllFiles);
+    int sets = 0;
+    for (size_t i = 0; i < 4; i++) sets += game.row(i).disks == 2;
+    CHECK(sets == 2);
+    // Only the version in the drive is marked, whichever of its disks that is
+    int here = 0;
+    for (size_t i = 0; i < 4; i++) here += game.row(i, "/G/B (1990)(X)(Disk 2 of 2)[a].adf").here;
+    CHECK(here == 1 && f.row(at, "/G/B (1990)(X)(Disk 2 of 2)[a].adf").here && !f.row(at, "/H/B (1991)(Y).adf").here);
+    CHECK(f.only("B", true).rows() == 6 && f.only("Nothing", false).rows() == 0);
+    CHECK(f.letters().empty());
+
+    for (int i = 0; i < 60; i++) f.files.add("M" + std::to_string(i) + ".adf", 1, false);
+    f.files.sort();
+    f.make_rows();
+    const auto letters = f.letters();
+    CHECK(letters.size() == Folder::kLetters + 1 && letters[0] == 0 && f.row(letters[2]).name.starts_with("B"));
+    CHECK(f.row(letters[13]).name == "M0" && letters[3] == letters[13] && f.row(letters[14]).name == "Éa");
+}
+
+// More than what is read in one go
+static void test_large_folder() {
+    Link link;
+    DiskService disks(link);
+    disks.set_write_pause(std::chrono::milliseconds(0));
+    FakeCard card;
+    card.state = Card::State::kReady;
+    card.folders["/"] = {{"T", 0, true}};
+    auto &t = card.folders["/T"];
+    for (int i = 0; i < 1500; i++) {
+        const std::string n = "Game " + std::string(1, 'A' + i * 7 % 26) + std::to_string(i * 977 % 1500) + " (1990)(Disk ";
+        for (int d = 1; d <= 2; d++) t.push_back(file(n + std::to_string(d) + " of 2).adf"));
+    }
+    const auto all = [&](const Folder &f) { return names(f.files.entries(0, f.files.size())); };
+    auto sorted = t;
+    tidy(sorted);
+    const std::string game = t[2001].name, title = game_title(game);
+    std::string list;
+    {
+        Library lib(card, disks);
+        lib.check_card();
+        lib.open_folder("/T");
+        // The first ones are there at once, in order
+        auto f = lib.view().folder;
+        CHECK(f->reading && f->rows() > 0 && f->files.size() < 3000);
+        for (size_t i = 1; i < f->files.size(); i++) CHECK(!f->files.before(i, i - 1));
+        while (lib.poll()) {}
+        f = lib.view().folder;
+        CHECK(!f->reading && f->rows() == 1500 && all(*f) == names(sorted));
+        for (const auto &[path, data] : card.files)
+            if (path.starts_with(Library::kLists)) { CHECK(list.empty()); list = path; }
+        CHECK(!list.empty());
+    }
+    const Bytes saved = *card.files[list];
+    {
+        // Another start: a disk goes in without reading the folder, with its set
+        Library lib(card, disks);
+        lib.check_card();
+        const auto hidden = std::move(card.folders["/T"]);
+        card.folders.erase("/T");
+        lib.insert("/T/" + game);
+        CHECK(lib.view().error.empty() && disks.state().disks.size() == 2 && disks.state().current == 1);
+        card.folders["/T"] = hidden;
+        // Meanwhile somebody has changed the folder
+        card.folders["/T"].push_back(file("Aaa.adf"));
+        lib.open_folder("/T");
+        while (lib.view().folder->reading) CHECK(lib.poll());
+        CHECK(lib.view().folder->rows() == 1500);
+        while (lib.poll()) {}
+        CHECK(lib.view().folder->rows() == 1501 && lib.view().folder->row(0).name == "Aaa");
+        CHECK(*card.files[list] != saved);
+        lib.open_folder("/T", title);
+        CHECK(lib.view().folder->files.size() == 2);
+        lib.add_file("/T/Zzz.adf", 901120);
+        lib.open_folder("/T");
+        CHECK(lib.view().folder->rows() == 1502);
+    }
+    {
+        // A single disk does not wait for a folder that was never read
+        Library lib(card, disks);
+        lib.check_card();
+        card.files["/U/Single (1990).adf"] = std::make_shared<Bytes>(901120);
+        lib.insert("/U/Single (1990).adf");
+        CHECK(lib.view().error.empty() && disks.state().disks.size() == 1);
+    }
+    // Damaged, cut off or of something else: the folder itself counts
+    for (int kind = 0; kind < 4; kind++) {
+        Bytes bad = saved;
+        if (kind == 0) bad[bad.size() / 3] ^= 1;
+        if (kind == 1) bad.resize(bad.size() / 2);
+        if (kind == 2) bad[33] = 'X';
+        if (kind == 3) bad.resize(7);
+        card.files[list] = std::make_shared<Bytes>(bad);
+        Library lib(card, disks);
+        lib.check_card();
+        lib.open_folder("/T");
+        while (lib.poll()) {}
+        CHECK(lib.view().folder->rows() == 1501 && !lib.view().folder->failed);
+        CHECK(*card.files[list] != bad);
+    }
+    // The search goes through it, too
+    Library lib(card, disks);
+    lib.check_card();
+    std::vector<FolderRow> found;
+    lib.search(title, found);
+    while (lib.poll()) {}
+    CHECK(lib.search(title, found) && !found.empty() && found[0].name == title && found[0].disks == 2);
+    // The card goes while it is being read
+    Library other(card, disks);
+    card.files.erase(list);
+    other.check_card();
+    other.open_folder("/T");
+    CHECK(other.view().folder->reading);
+    card.state = Card::State::kMissing;
+    other.check_card();
+    CHECK(!other.poll() && other.view().folder->rows() == 0);
+}
+
 int main() {
+    test_rows();
+    test_large_folder();
     test_zip();
     test_versions();
     test_protected_image();

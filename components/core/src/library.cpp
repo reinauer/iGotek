@@ -1,54 +1,13 @@
 #include "igotek/library.h"
 
 #include <algorithm>
-#include <cctype>
+#include <cstring>
 
 namespace igotek {
 namespace {
 
-// Everything on the stick must fit, and the Gotek has to look through it
-constexpr size_t kMaxSet = 30;
 // Of an original, copied in one go. The Gotek may have to wait for that long
 constexpr size_t kCopySize = 16384;
-
-char lower(char c) { return (char)std::tolower((unsigned char)c); }
-bool digit(char c) { return c >= '0' && c <= '9'; }
-
-bool same(std::string_view a, std::string_view b) {
-    return std::equal(a.begin(), a.end(), b.begin(), b.end(), [](char x, char y) { return lower(x) == lower(y); });
-}
-
-// Numbers count as a whole, and case does not matter
-int compare(std::string_view a, std::string_view b) {
-    size_t i = 0, j = 0;
-    while (i < a.size() && j < b.size()) {
-        if (digit(a[i]) && digit(b[j])) {
-            while (i < a.size() && a[i] == '0') i++;
-            while (j < b.size() && b[j] == '0') j++;
-            size_t m = i, n = j;
-            while (m < a.size() && digit(a[m])) m++;
-            while (n < b.size() && digit(b[n])) n++;
-            if (m - i != n - j) return m - i < n - j ? -1 : 1;
-            if (const int c = a.substr(i, m - i).compare(b.substr(j, n - j))) return c;
-            i = m, j = n;
-            continue;
-        }
-        const int c = (unsigned char)lower(a[i++]) - (unsigned char)lower(b[j++]);
-        if (c) return c;
-    }
-    return (int)(a.size() - i) - (int)(b.size() - j);
-}
-
-bool before(const std::string &a, const std::string &b) {
-    const int c = compare(a, b);
-    return c ? c < 0 : a < b;
-}
-
-bool usable(const CardEntry &e) {
-    if (e.name.empty() || e.name[0] == '.') return false;
-    if (e.folder) return !same(e.name, "System Volume Information");
-    return e.size && (is_disk_name(e.name) || is_zip_name(e.name));
-}
 
 std::string_view folder_of(std::string_view path) { return path.substr(0, path.rfind('/')); }
 
@@ -62,132 +21,13 @@ bool same_set(const std::string &a, const std::string &b) {
     if (a == b) return true;
     if (folder_of(a) != folder_of(b)) return false;
     const DiskName x = parse_disk_name(entry_of(a).name), y = parse_disk_name(entry_of(b).name);
-    return x.numbered() && y.numbered() && same(x.title, y.title) && x.version == y.version;
-}
-
-// How well "[cr ABC][t +2]" fits another one: what they have in common counts most
-int likeness(const std::string &a, const std::string &b) {
-    const auto tags = [](const std::string &s) {
-        std::vector<std::string> out;
-        for (size_t at = 0, end; at < s.size(); at = end) {
-            end = std::min(s.find_first_of("[(", at + 1), s.size());
-            out.push_back(s.substr(at, end - at));
-        }
-        return out;
-    };
-    const auto x = tags(a), y = tags(b);
-    int score = 0;
-    for (const auto &t : y) score += std::find(x.begin(), x.end(), t) != x.end() ? 100 : -1;
-    return score;
-}
-
-// Upper case is lower case, also for accented letters of Western Europe. The
-// rest of UTF-8 stays as it is
-std::string fold(std::string_view s) {
-    std::string out;
-    for (size_t i = 0; i < s.size(); i++) {
-        const auto c = (unsigned char)s[i];
-        if (c == 0xc3 && i + 1 < s.size()) {
-            const auto d = (unsigned char)s[++i];
-            out += (char)c;
-            out += (char)(d >= 0x80 && d <= 0x9e && d != 0x97 ? d + 0x20 : d);
-        } else {
-            out += lower((char)c);
-        }
-    }
-    return out;
+    return x.numbered() && y.numbered() && same_name(x.title, y.title) && x.version == y.version;
 }
 
 }  // namespace
 
-std::string without_extension(const std::string &name) {
-    const auto dot = name.rfind('.');
-    return dot == std::string::npos || !dot ? name : name.substr(0, dot);
-}
-
-DiskName parse_disk_name(const std::string &name) {
-    const std::string s = without_extension(name);
-    // "Disk 2", "Disk2" or "Disk 2 of 4", also in brackets, but not "Diskette"
-    for (size_t at = s.size(); at-- > 0;) {
-        if (at + 5 > s.size() || !same(std::string_view(s).substr(at, 4), "disk")) continue;
-        if (at && std::isalnum((unsigned char)s[at - 1])) continue;
-        size_t i = at + 4;
-        while (i < s.size() && (s[i] == ' ' || s[i] == '_')) i++;
-        const size_t number = i;
-        while (i < s.size() && digit(s[i])) i++;
-        // "Disk2of4"
-        const bool of = i + 2 < s.size() && same(std::string_view(s).substr(i, 2), "of") && digit(s[i + 2]);
-        if (i == number || i - number > 3 || (!of && i < s.size() && std::isalpha((unsigned char)s[i]))) continue;
-        size_t end = at;
-        while (end && std::string_view(" _-([,").find(s[end - 1]) != std::string_view::npos) end--;
-        if (!end) continue;            // nothing but "Disk 1"
-        const int n = std::stoi(s.substr(number, i - number));
-        size_t total = 0;              // where it is
-        if (of) {
-            total = i += 2;
-            while (i < s.size() && digit(s[i])) i++;
-        } else if (i + 4 < s.size() && same(std::string_view(s).substr(i, 4), " of ")) {
-            size_t j = i + 4;
-            while (j < s.size() && digit(s[j])) j++;
-            if (j > i + 4) total = i + 4, i = j;
-        }
-        const int all = total && i - total <= 3 ? std::stoi(s.substr(total, i - total)) : 0;
-        while (i < s.size() && std::string_view(" _-)],").find(s[i]) != std::string_view::npos) i++;
-        return {s.substr(0, end), n, s.substr(i), all};
-    }
-    // "(01)" or "(Save)" at the end
-    const size_t open = s.rfind(" (");
-    if (open != std::string::npos && open && s.back() == ')') {
-        const std::string_view inside = std::string_view(s).substr(open + 2, s.size() - open - 3);
-        if (same(inside, "save")) return {s.substr(0, open), DiskName::kSave};
-        if ((inside.size() == 1 || inside.size() == 2) && std::all_of(inside.begin(), inside.end(), digit))
-            return {s.substr(0, open), std::stoi(std::string(inside))};
-    }
-    return {s};
-}
-
-void tidy(std::vector<CardEntry> &entries) {
-    std::erase_if(entries, [](const CardEntry &e) { return !usable(e); });
-    std::sort(entries.begin(), entries.end(), [](const CardEntry &a, const CardEntry &b) {
-        return a.folder != b.folder ? a.folder : before(a.name, b.name);
-    });
-}
-
-std::vector<CardEntry> find_set(const std::vector<CardEntry> &entries, const std::string &name) {
-    const DiskName wanted = parse_disk_name(name);
-    std::vector<CardEntry> set;
-    std::vector<int> numbers;
-    for (const auto &e : entries) {
-        if (e.folder) continue;
-        if (!wanted.numbered()) {
-            if (e.name == name) return {e};
-            continue;
-        }
-        const DiskName d = parse_disk_name(e.name);
-        if (!d.numbered() || !same(d.title, wanted.title)) continue;
-        if (d.total && wanted.total && d.total != wanted.total) continue;
-        // There may be several versions of each disk. Take the one that was
-        // asked for, and what fits it
-        const auto twin = std::find(numbers.begin(), numbers.end(), d.number);
-        if (twin == numbers.end()) {
-            numbers.push_back(d.number);
-            set.push_back(e);
-        } else if (auto &chosen = set[twin - numbers.begin()];
-                   e.name == name || (chosen.name != name && likeness(wanted.version, d.version) >
-                                      likeness(wanted.version, parse_disk_name(chosen.name).version))) {
-            chosen = e;
-        }
-    }
-    std::sort(set.begin(), set.end(), [](const CardEntry &a, const CardEntry &b) {
-        return parse_disk_name(a.name).number < parse_disk_name(b.name).number;
-    });
-    if (set.size() > kMaxSet)
-        std::erase_if(set, [&](const CardEntry &e) { return e.name != name; });
-    return set;
-}
-
 Library::Library(Card &card, DiskService &disks) : card_(card), disks_(disks) {
-    view_.folder = std::make_shared<LibraryView::Folder>();
+    view_.folder = std::make_shared<Folder>();
 }
 
 LibraryView Library::view() const {
@@ -203,17 +43,18 @@ void Library::update(const std::function<void(LibraryView &)> &change) {
 void Library::check_card() {
     const Card::State now = card_.check(), old = view().card;
     if (now == old) return;
+    state_ = now;
     if (old == Card::State::kReady) {
         // Its files are gone. Take the disk out, or the Amiga reads nonsense
         if (!loaded_.empty()) take_out();
         update([](LibraryView &v) {
-            v.folder = std::make_shared<LibraryView::Folder>();
+            v.folder = std::make_shared<Folder>();
             v.any_favorites = v.any_recent = false;
         });
         favorites_.clear();
         recent_.clear();
     }
-    forget_index();
+    forget_all();
     if (now == Card::State::kReady) {
         favorites_ = read_list(kFavorites);
         recent_ = read_list(kRecent);
@@ -228,18 +69,14 @@ void Library::check_card() {
     insert_spare_disk();
 }
 
-bool Library::list(const std::string &path, std::vector<CardEntry> &out) {
-    const bool ok = card_.list(path.empty() ? "/" : path, out);
-    tidy(out);
-    if (path.empty()) std::erase_if(out, [](const CardEntry &e) { return "/" + e.name == kFolder; });
-    return ok;
+void Library::open_folder(const std::string &path, const std::string &game, bool all_files) {
+    const auto shown = folder(path, game, all_files);
+    update([&](LibraryView &v) { v.folder = shown; v.error.clear(); });
 }
 
-void Library::open_folder(const std::string &path) {
-    auto folder = std::make_shared<LibraryView::Folder>();
-    folder->path = path;
-    folder->failed = !list(path, folder->entries);
-    update([&](LibraryView &v) { v.folder = folder; v.error.clear(); });
+std::shared_ptr<const Folder> Library::folder(const std::string &path, const std::string &game, bool all_files) {
+    const auto whole = read(path);
+    return game.empty() ? whole : std::make_shared<Folder>(whole->only(game, all_files));
 }
 
 void Library::wait_for(const std::string &path, int number, const std::string &name) {
@@ -261,13 +98,7 @@ void Library::put_in(const std::string &path, bool ejected) {
     update([&](LibraryView &v) { v.inserting = name; });
     finish_copies();
 
-    std::vector<CardEntry> entries;
-    if (const auto shown = view().folder; shown->list == LibraryView::List::kFolder && shown->path == folder && !shown->failed) {
-        entries = shown->entries;
-    } else {
-        if (!card_.list(folder.empty() ? "/" : folder, entries)) return fail();
-        tidy(entries);
-    }
+    const std::vector<CardEntry> entries = find_entries(folder, name);
     std::vector<VirtualVolume::ImageFile> set;
     std::vector<Loaded> loaded;
     size_t current = 0;
@@ -453,7 +284,7 @@ bool Library::poll() {
     for (Loaded &l : loaded_)
         if (l.zip) l.changed = l.zip->changed |= l.zip->image->written();
     show_disk(false);
-    return copy_original() || unpack_more() || index_more();
+    return copy_original() || unpack_more() || read_more() || save_more();
 }
 
 std::shared_ptr<Library::Unpacked> Library::open_zip(const std::string &path) {
@@ -639,23 +470,23 @@ void Library::set_favorite(const std::string &path, bool on) {
     if (!on && favorites_.size() == before) return;
     if (on && favorites_.size() < kMaxFavorites) favorites_.push_back(path);
     std::sort(favorites_.begin(), favorites_.end(), [](const auto &a, const auto &b) {
-        return igotek::before(entry_of(a).name, entry_of(b).name);
+        return name_before(entry_of(a).name, entry_of(b).name);
     });
     write_list(kFavorites, favorites_);
     show_disk(true);
     show_list(LibraryView::List::kFavorites);
 }
 
-std::vector<CardEntry> Library::list(LibraryView::List list) const {
-    std::vector<CardEntry> out;
-    for (const auto &path : list == LibraryView::List::kFavorites ? favorites_ : recent_) out.push_back(entry_of(path));
+std::vector<FolderRow> Library::list(LibraryView::List list) const {
+    std::vector<FolderRow> out;
+    for (const auto &path : list == LibraryView::List::kFavorites ? favorites_ : recent_) out.push_back(disk_row(path));
     return out;
 }
 
 void Library::open_list(LibraryView::List list) {
-    auto folder = std::make_shared<LibraryView::Folder>();
+    auto folder = std::make_shared<Folder>();
     folder->list = list;
-    folder->entries = this->list(list);
+    folder->found = this->list(list);
     update([&](LibraryView &v) { v.folder = folder; v.error.clear(); });
 }
 
@@ -664,67 +495,423 @@ void Library::show_list(LibraryView::List list) {
     if (view().folder->list == list) open_list(list);
 }
 
-void Library::forget_index() {
-    index_.clear();
-    index_.shrink_to_fit();
-    to_index_.clear();
-    index_done_ = false;
+// --- Reading folders ---
+
+namespace {
+
+// Entries to read in one go: a few milliseconds
+constexpr size_t kReadAtOnce = 32, kPiece = 16384;
+// The list of a large folder: this, a fingerprint of its content, the number of bytes of
+// the names, the path. Then the names like in Listing, and where each of them is
+constexpr char kListMark[9] = "iGotekL1";
+constexpr uint32_t kListHeader = 32;
+
+void put(std::string &s, const void *data, size_t n) { s.append((const char *)data, n); }
+
+}  // namespace
+
+Library::Known *Library::known(const std::string &path) {
+    for (Known &k : known_)
+        if (k.path == path) return &k;
+    return nullptr;
 }
 
-bool Library::index_more() {
-    if (to_index_.empty()) return false;
-    const std::string folder = to_index_.back();
-    to_index_.pop_back();
-    std::vector<CardEntry> entries;
-    list(folder, entries);
-    // The last ones first, as the next one is taken from the end
-    for (auto e = entries.rbegin(); e != entries.rend(); ++e)
-        if (e->folder) to_index_.push_back(folder + "/" + e->name);
-    for (const auto &e : entries) index_ += folder + "/" + e.name + (e.folder ? "/\n" : "\n");
-    index_done_ = to_index_.empty();
-    if (!index_done_ && ++indexed_ % 16) return true;
-    const auto shown = view().folder;
-    if (shown->list == LibraryView::List::kFound && shown->searching) open_search(shown->path);
+std::shared_ptr<const Folder> Library::read(const std::string &path) {
+    if (state_ != Card::State::kReady) {
+        auto f = std::make_shared<Folder>();
+        f->path = path;
+        f->failed = true;
+        return f;
+    }
+    Known *k = known(path);
+    if (!k || !k->complete) {
+        // Most folders are read completely now
+        start(path);
+        for (size_t n = 0; n < kLarge / kReadAtOnce; n++) {
+            const bool saved = jobs_.back()->what == Job::What::kLoad;
+            work(*jobs_.back());
+            k = known(path);
+            if (k && (k->complete || saved)) break;
+        }
+        if (!k) {
+            publish(*jobs_.back(), false);
+            k = known(path);
+        }
+    }
+    k->used = ++uses_;
+    const auto folder = k->folder;
+    if (folder->failed) std::erase_if(known_, [&](const Known &x) { return x.path == path; });
+    return folder;
+}
+
+void Library::start(const std::string &path) {
+    const auto old = std::find_if(jobs_.begin(), jobs_.end(), [&](const auto &j) { return j->path == path; });
+    if (old != jobs_.end()) {
+        std::rotate(old, old + 1, jobs_.end());
+        return;
+    }
+    // Half a list takes memory. The screen and the web page need one each
+    const auto reading = [](const auto &j) { return j->what != Job::What::kCheck; };
+    if (std::count_if(jobs_.begin(), jobs_.end(), reading) > 1) {
+        const auto first = std::find_if(jobs_.begin(), jobs_.end(), reading);
+        std::erase_if(known_, [&](const Known &k) { return k.path == (*first)->path; });
+        jobs_.erase(first);
+    }
+    auto job = std::make_unique<Job>();
+    job->path = path;
+    uint32_t names = 0, offsets = 0;
+    job->list = open_list_file(path, job->saved, names, offsets);
+    job->what = job->list ? Job::What::kLoad : Job::What::kRead;
+    job->at = offsets - names, job->end = offsets;
+    jobs_.push_back(std::move(job));
+}
+
+void Library::publish(const Job &job, bool complete, bool failed) {
+    auto folder = std::make_shared<Folder>();
+    folder->path = job.path;
+    folder->files = job.files;
+    folder->failed = failed;
+    folder->reading = !complete;
+    if (job.what != Job::What::kLoad) folder->files.sort();
+    folder->make_rows();
+    Known *k = known(job.path);
+    if (!k) k = &known_.emplace_back(Known{job.path, nullptr, false, ++uses_});
+    k->folder = folder;
+    k->complete = complete;
+    update([&](LibraryView &v) {
+        if (v.folder->list != Folder::List::kFolder || v.folder->path != job.path || v.folder == folder) return;
+        if (v.folder->game.empty()) v.folder = folder;
+        else if (complete) v.folder = std::make_shared<Folder>(folder->only(v.folder->game, v.folder->all_files));
+    });
+    if (complete) forget_old();
+}
+
+// Those that were not looked at for the longest time, if there is not enough memory for all
+void Library::forget_old() {
+    for (;;) {
+        size_t bytes = 0;
+        for (const Known &k : known_) bytes += k.folder->files.bytes();
+        const auto oldest = std::min_element(known_.begin(), known_.end(), [](const Known &a, const Known &b) { return a.used < b.used; });
+        if (bytes <= Listing::kMaxBytes || known_.size() < 2) return;
+        std::erase_if(jobs_, [&](const auto &j) { return j->path == oldest->path && j->what != Job::What::kCheck; });
+        known_.erase(oldest);
+    }
+}
+
+void Library::work(Job &job) {
+    using What = Job::What;
+    const auto finish = [&] { std::erase_if(jobs_, [&](const auto &j) { return j.get() == &job; }); };
+    if (job.what == What::kLoad) {
+        std::string piece = std::move(job.rest);
+        const size_t old = piece.size(), n = std::min<size_t>(kPiece, job.end - job.at);
+        piece.resize(old + n);
+        bool ok = job.list->read(job.at, (uint8_t *)&piece[old], n);
+        job.at += n;
+        size_t at = 0;
+        while (ok && at + 5 < piece.size()) {
+            const size_t end = piece.find('\0', at + 5);
+            if (end == piece.npos) break;
+            uint32_t size;
+            std::memcpy(&size, &piece[at], 4);
+            const std::string_view name(&piece[at + 5], end - at - 5);
+            ok = job.files.add(name, size, piece[at + 4]);
+            job.print.add(name, size, piece[at + 4]);
+            at = end + 1;
+        }
+        job.rest = piece.substr(at);
+        const bool done = job.at == job.end;
+        if (!ok || (done && (!job.rest.empty() || job.print != job.saved))) {
+            // Read the folder itself
+            job.what = What::kRead;
+            job.files = {};
+            job.print = {};
+            job.list.reset();
+            card_.remove(list_file(job.path));
+            return;
+        }
+        if (!done) {
+            // It is in order, so the first ones are right
+            if (job.files.size() < job.show_at && known(job.path)) return;
+            publish(job, false);
+            job.show_at = job.files.size() * 4;
+            return;
+        }
+        publish(job, true);
+        job.list.reset();
+        job.files = {};
+        if (std::find(checked_.begin(), checked_.end(), job.path) != checked_.end()) return finish();
+        // Somebody may have changed the folder since then
+        job.what = What::kCheck;
+        job.print = {};
+        std::rotate(jobs_.begin(), jobs_.end() - 1, jobs_.end());
+        return;
+    }
+    if (!job.reader) {
+        job.reader = card_.read_folder(job.path.empty() ? "/" : job.path);
+        if (!job.reader) {
+            publish(job, true, true);
+            return finish();
+        }
+    }
+    CardEntry e;
+    for (size_t i = 0; i < kReadAtOnce; i++) {
+        bool more = job.reader->next(e);
+        if (more) {
+            if (!usable(e) || (job.path.empty() && "/" + e.name == kFolder)) continue;
+            if (job.what == What::kCheck) {
+                job.print.add(e.name, e.size, e.folder);
+                continue;
+            }
+            more = job.files.add(e.name, e.size, e.folder);
+            if (more) job.print.add(e.name, e.size, e.folder);
+            if (more) continue;
+        }
+        const bool failed = job.reader->failed();
+        job.reader.reset();
+        if (job.what == What::kCheck) {
+            if (!failed) checked_.push_back(job.path);
+            if (failed || job.print == job.saved) return finish();
+            job.what = What::kRead;
+            job.print = {};
+            job.in_silence = true;
+            return;
+        }
+        publish(job, true, failed && job.files.empty());
+        if (!failed && job.files.size() >= kLarge) {
+            checked_.push_back(job.path);
+            saving_ = std::make_unique<Saving>(Saving{.folder = known(job.path)->folder, .print = job.print, .file = nullptr});
+        } else if (job.in_silence) {
+            card_.remove(list_file(job.path));
+        }
+        return finish();
+    }
+    if (job.files.size() < job.show_at || job.in_silence) return;
+    job.files.sort();                  // once, and then only the new ones
+    publish(job, false);
+    job.show_at = job.files.size() * 4;
+}
+
+bool Library::read_more() {
+    // What is looked at comes first, then the search, and then the rest
+    if (!jobs_.empty() && jobs_.back()->what != Job::What::kCheck) return work(*jobs_.back()), true;
+    for (auto &s : searches_) {
+        if (s.todo.empty()) continue;
+        if (!search_more(s)) return start(s.todo.back()), true;
+        const auto shown = view().folder;
+        if (shown->list == LibraryView::List::kFound && shown->reading && shown->path == s.words) open_search(s.words);
+        return true;
+    }
+    // It had to go for another one
+    if (const auto shown = view().folder; shown->list == LibraryView::List::kFolder && shown->reading) {
+        const Known *k = known(shown->path);
+        if (!k || !k->complete) return start(shown->path), true;
+    }
+    if (jobs_.empty()) return false;
+    return work(*jobs_.back()), true;
+}
+
+std::string Library::list_file(const std::string &path) const {
+    Fingerprint p;
+    p.add(path, 0, true);
+    char name[32];
+    std::snprintf(name, sizeof(name), "/%08x.lst", (unsigned)(p.sum ^ p.sum >> 32));
+    return kLists + std::string(name);
+}
+
+std::shared_ptr<ImageStore> Library::open_list_file(const std::string &path, Fingerprint &print, uint32_t &names, uint32_t &offsets) {
+    const std::string file = list_file(path);
+    auto list = card_.exists(file) ? card_.open(file) : nullptr;
+    std::string header(kListHeader + path.size(), 0);
+    if (!list || list->size() < header.size() || !list->read(0, (uint8_t *)header.data(), header.size())) return nullptr;
+    uint32_t length;
+    std::memcpy(&print.count, &header[8], 4);
+    std::memcpy(&names, &header[12], 4);
+    std::memcpy(&print.sum, &header[16], 8);
+    std::memcpy(&length, &header[24], 4);
+    offsets = header.size() + names;
+    // Another path may have the same file
+    if (std::memcmp(header.data(), kListMark, 8) || length != path.size() || header.substr(kListHeader) != path) return nullptr;
+    if (names > Listing::kMaxBytes || print.count > names || list->size() != offsets + print.count * 4) return nullptr;
+    return list;
+}
+
+bool Library::save_more() {
+    if (!saving_) return false;
+    Saving &s = *saving_;
+    const Listing &files = s.folder->files;
+    const auto stop = [&] { saving_.reset(); return true; };
+    std::string piece;
+    if (s.phase == 0) {
+        for (size_t i = 0; i < files.size(); i++) s.names += 6 + std::strlen(files.name(i));
+        const uint32_t length = s.folder->path.size();
+        put(piece, kListMark, 8), put(piece, &s.print.count, 4), put(piece, &s.names, 4), put(piece, &s.print.sum, 8), put(piece, &length, 4);
+        piece.resize(kListHeader);
+        piece += s.folder->path;
+        s.file = card_.create(list_file(s.folder->path));
+        s.names = 0;
+        s.phase = 1;
+    } else if (s.phase == 1) {
+        for (; s.at < files.size() && piece.size() < kPiece; s.at++) {
+            const uint32_t size = files.file_size(s.at);
+            const char folder = files.folder(s.at);
+            put(piece, &size, 4), put(piece, &folder, 1), put(piece, files.name(s.at), std::strlen(files.name(s.at)) + 1);
+        }
+        if (s.at == files.size()) s.phase = 2, s.at = 0;
+    } else {
+        for (; s.at < files.size() && piece.size() < kPiece; s.at++) {
+            put(piece, &s.names, 4);
+            s.names += 6 + std::strlen(files.name(s.at));
+        }
+    }
+    if (!s.file || !s.file->write((const uint8_t *)piece.data(), piece.size())) return stop();
+    if (s.phase == 2 && s.at == files.size()) return s.file->finish(), stop();
     return true;
 }
 
-bool Library::search(const std::string &text, std::vector<CardEntry> &out) {
-    if (!index_done_ && to_index_.empty() && view().card == Card::State::kReady) to_index_.push_back("");
+// Everything that can be in the same set. Large folders are not read for it, as the
+// Amiga may be waiting for its disk after power-on
+std::vector<CardEntry> Library::find_entries(const std::string &folder, const std::string &name) {
+    const auto game = [&](const Folder &f) {
+        if (f.files.size() < kLarge) return f.files.entries(0, f.files.size());
+        const auto [from, count] = f.files.find_game(game_title(name));
+        return f.files.entries(from, count);
+    };
+    if (const Known *k = known(folder); k && k->complete) return game(*k->folder);
+    if (!parse_disk_name(name).numbered() && card_.exists(folder + "/" + name)) return {{name, 1, false}};
+    std::vector<CardEntry> out;
+    Fingerprint print;
+    uint32_t names = 0, offsets = 0;
+    if (const auto list = open_list_file(folder, print, names, offsets)) {
+        const auto get = [&](uint32_t i, CardEntry &e) {
+            uint32_t at = 0;
+            char text[5 + 256 * 3] = {};
+            if (!list->read(offsets + i * 4, (uint8_t *)&at, 4) || at + 6 > names) return false;
+            const uint32_t n = std::min<uint32_t>(sizeof(text) - 1, names - at);
+            if (!list->read(offsets - names + at, (uint8_t *)text, n)) return false;
+            std::memcpy(&e.size, text, 4);
+            e.folder = text[4];
+            e.name = text + 5;
+            return true;
+        };
+        const std::string title = game_title(name);
+        uint32_t low = 0, high = print.count;
+        CardEntry e;
+        while (low < high) {
+            const uint32_t middle = (low + high) / 2;
+            if (!get(middle, e)) break;
+            if (e.folder || is_before_game(e.name, title)) low = middle + 1;
+            else high = middle;
+        }
+        for (; low < print.count && get(low, e) && same_name(game_title(e.name), title); low++) out.push_back(e);
+        // Newer than the list
+        if (std::none_of(out.begin(), out.end(), [&](const auto &x) { return x.name == name; }) && card_.exists(folder + "/" + name))
+            out.push_back({name, 1, false});
+        return out;
+    }
+    while (read(folder)->reading) {}
+    const Known *k = known(folder);
+    return k ? game(*k->folder) : out;
+}
+
+void Library::forget_all() {
+    known_.clear();
+    jobs_.clear();
+    searches_.clear();
+    checked_.clear();
+    saving_.reset();
+}
+
+void Library::add_file(const std::string &path, uint32_t size) {
+    const std::string folder(folder_of(path)), name = path.substr(folder.size() + 1);
+    searches_.clear();
+    std::erase_if(jobs_, [&](const auto &j) { return j->path == folder; });
+    const Known *k = known(folder);
+    if (!k || !k->complete) {
+        std::erase_if(known_, [&](const Known &x) { return x.path == folder; });
+        std::erase(checked_, folder);  // it finds the new one
+        if (const auto shown = view().folder; shown->list == LibraryView::List::kFolder && shown->path == folder)
+            open_folder(folder, shown->game, shown->all_files);
+        return;
+    }
+    const auto [from, same_game] = k->folder->files.find_game(game_title(name));
+    for (size_t i = from; i < from + same_game; i++)
+        if (same_name(k->folder->files.name(i), name)) return;
+    Job job;
+    job.path = folder;
+    job.files = k->folder->files;
+    job.files.add(name, size, false);
+    publish(job, true);
+    if (job.files.size() < kLarge) return;
+    for (size_t i = 0; i < job.files.size(); i++) job.print.add(job.files.name(i), job.files.file_size(i), job.files.folder(i));
+    saving_ = std::make_unique<Saving>(Saving{.folder = known(folder)->folder, .print = job.print, .file = nullptr});
+}
+
+// --- Search ---
+
+bool Library::search_more(Search &s) {
+    const std::string path = s.todo.back();
+    Known *k = known(path);
+    if (!k || !k->complete) return false;
+    k->used = ++uses_;
+    s.todo.pop_back();
+    const Folder &f = *k->folder;
     std::vector<std::string> words;
-    const std::string wanted = fold(text);
+    const std::string wanted = fold(s.words), around = fold(path);
     for (size_t at = 0; at < wanted.size();) {
         const size_t end = std::min(wanted.find(' ', at), wanted.size());
         if (end > at) words.push_back(wanted.substr(at, end - at));
         at = end + 1;
     }
-    if (words.empty()) return true;
-    std::string last;
-    for (size_t at = 0, end; at < index_.size(); at = end + 1) {
-        end = index_.find('\n', at);
-        const bool folder = index_[end - 1] == '/';
-        const std::string plain = index_.substr(at, end - at - folder);
-        const std::string whole = fold(plain);
-        const size_t name = whole.rfind('/') + 1;
+    size_t folders = 0, row = 0;
+    for (size_t i = 0; i < f.files.size(); i++) {
+        const bool folder = f.files.folder(i);
+        if (folder) s.todo.insert(s.todo.end() - folders++, path + "/" + f.files.name(i));
+        if (s.found.size() >= kMaxFound) continue;
         // All words somewhere, but not all of them only in the names of its folders
-        if (!std::all_of(words.begin(), words.end(), [&](const auto &w) { return whole.find(w) != whole.npos; }) ||
-            !std::any_of(words.begin(), words.end(), [&](const auto &w) { return whole.find(w, name) != whole.npos; })) continue;
-        if (!folder && !last.empty() && same_set(last, plain)) continue;
-        if (!folder) last = plain;
-        out.push_back(entry_of(plain));
-        out.back().folder = folder;
-        if (out.size() >= kMaxFound) break;
+        const std::string name = fold(f.files.name(i));
+        bool all = true, here = false;
+        for (const auto &w : words) {
+            const bool in_name = name.find(w) != name.npos;
+            here |= in_name;
+            all &= in_name || around.find(w) != around.npos;
+        }
+        if (!all || !here) continue;
+        // Only once for each game
+        while (row + 1 < f.starts.size() && f.starts[row + 1] <= i) row++;
+        s.found.push_back(f.row(row));
+        s.found.back().from = path;
+        if (row + 1 < f.starts.size()) i = f.starts[row + 1] - 1;
+        else i = f.files.size();
     }
-    std::sort(out.begin(), out.end(), [](const CardEntry &a, const CardEntry &b) {
-        return a.folder != b.folder ? a.folder : before(a.name, b.name);
+    if (s.found.size() >= kMaxFound) s.todo.clear();
+    return true;
+}
+
+bool Library::search(const std::string &words, std::vector<FolderRow> &out) {
+    out.clear();
+    if (words.find_first_not_of(' ') == words.npos || state_ != Card::State::kReady) return true;
+    auto s = std::find_if(searches_.begin(), searches_.end(), [&](const Search &x) { return x.words == words; });
+    if (s == searches_.end()) {
+        if (searches_.size() >= 2)
+            searches_.erase(std::min_element(searches_.begin(), searches_.end(), [](const Search &a, const Search &b) { return a.used < b.used; }));
+        searches_.push_back({words, {""}, {}, 0});
+        s = searches_.end() - 1;
+    }
+    s->used = ++uses_;
+    while (!s->todo.empty() && search_more(*s)) {}
+    out = s->found;
+    std::stable_sort(out.begin(), out.end(), [](const FolderRow &a, const FolderRow &b) {
+        const bool x = a.tap == FolderRow::Tap::kFolder, y = b.tap == FolderRow::Tap::kFolder;
+        return x != y ? x : name_before(a.name, b.name);
     });
-    return index_done_ || out.size() >= kMaxFound;
+    return s->todo.empty();
 }
 
 void Library::open_search(const std::string &words) {
-    auto folder = std::make_shared<LibraryView::Folder>();
+    auto folder = std::make_shared<Folder>();
     folder->list = LibraryView::List::kFound;
     folder->path = words;
-    folder->searching = !search(words, folder->entries);
+    folder->reading = !search(words, folder->found);
     update([&](LibraryView &v) { v.folder = folder; v.error.clear(); });
 }
 

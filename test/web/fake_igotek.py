@@ -3,14 +3,52 @@
 With "super-mini" as the second argument it is the board without a card, and the
 third one is what is wrong with its disk: "lost", "incomplete", "not saved" or "no memory".
 With "gel" it starts in that style, and with "other" at the end, the Gotek has another firmware until 20 seconds after the update."""
-import http.server, json, pathlib, struct, sys, time, urllib.parse, zlib
+import http.server, itertools, json, pathlib, re, struct, sys, time, urllib.parse, zlib
 web = pathlib.Path(__file__).parents[2] / 'components/network/web'
 F = lambda n: {'name': n, 'folder': True, 'size': 0}
 D = lambda n: {'name': n, 'folder': False, 'size': 901120}
-card = {'': [F('Games'), F('Tools'), D('Workbench 1.3.adf')], '/Tools': [],
+card = {'': [F('Games'), F('TOSEC'), F('Tools'), D('Workbench 1.3.adf')], '/Tools': [],
+        '/TOSEC': [D(f'{chr(65 + i * 7 % 26)}ame Number {i} (199{i % 10})(Firm)(Disk {d} of {1 + i % 3}){v}.zip') for i in range(1500) for v in ('', '[a]', '[cr ABC][t +3 ABC]')[:1 + i % 5 // 2] for d in range(1, 2 + i % 3)] + [D(f'{i} Miglia (1992).adf') for i in range(12)],
         '/Games': [D('Another World.adf')] + [D(f'Monkey &lt;b&gt; Island 2 (Disk {i} of 3).adf') for i in (1, 2, 3)]}
 drive = {'disks': [], 'current': -1, 'from_card': False, 'folder': '', 'path': '', 'inserting': '', 'waiting': '', 'error': '', 'backup_failed': False, 'changed': False, 'favorite': False}
 favorites, recent, searches = [], [], 0
+started, disk = time.time(), re.compile(r'\(Disk (\d+)[^)]*\)')
+title = lambda n: re.split(r' [([]', n.rsplit('.', 1)[0])[0]
+def number(n): return int(disk.search(n)[1]) if disk.search(n) else None
+def version(n): return disk.sub('', n)
+
+def file_row(folder, n, names, game=None):
+    disks = sum(version(x) == version(n) for x in names) if number(n) else 1
+    e = {'type': 'disk', 'name': title(n) if game is None else version(n)[len(game):].strip().rsplit('.', 1)[0] or n, 'path': f'{folder}/{n}', 'game': title(n), 'size': 901120}
+    if disks > 1: e['disks'] = disks
+    if drive['from_card'] and drive['folder'] == folder and n in drive['disks']: e['here'] = True
+    return e
+
+def folder_rows(folder, game, every):
+    """As the real one does it, but simpler: one row for each game, or for each version of this one"""
+    names = [e['name'] for e in card[folder] if not e['folder']]
+    # The large one takes 20 seconds
+    part = min(1, (time.time() - started) / 20) if folder == '/TOSEC' else 1
+    names = sorted(names[:int(len(names) * part)], key=lambda n: (title(n).lower(), n.lower()))
+    if game:
+        names = [n for n in names if title(n) == game]
+        if every: return part == 1, [{**file_row(folder, n, names, game), 'disks': 1, 'disk': number(n) or 1, 'here': drive['path'] == f'{folder}/{n}'} for n in names]
+        return part == 1, [file_row(folder, n, names, game) for n in names if number(n) in (None, 1)] + [{'type': 'files', 'name': 'All files', 'path': folder, 'game': game, 'versions': len(names)}]
+    rows = [{'type': 'folder', 'name': e['name'], 'path': f"{folder}/{e['name']}"} for e in card[folder] if e['folder']]
+    for t, of in itertools.groupby(names, title):
+        of = list(of)
+        first = [n for n in of if number(n) in (None, 1)] or of
+        row = file_row(folder, first[0], of)
+        row['here'] = any(file_row(folder, n, of).get('here') for n in of)
+        if len(first) > 1 or row['here'] and len(of) > 1: row.update(type='game', path=folder, versions=len(first))
+        rows.append(row)
+    return part == 1, rows
+
+def letters(rows):
+    if len(rows) < 50: return []
+    begins = [r['name'][0].upper() if r['type'] != 'folder' else '' for r in rows]
+    return [0] + [next((i for i, b in enumerate(begins) if b >= chr(65 + l)), len(rows)) for l in range(26)] + [len(rows)]
+
 network = {'device': '', 'mode': 'connected', 'name': 'HomeNet', 'address': '192.168.1.50', 'host': 'igotek-7f3a', 'error': ''}
 joined = 0
 style = 'gel' if 'gel' in sys.argv else 'amiga'
@@ -91,23 +129,30 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+    def rows(self, complete, rows):
+        asked = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+        first, count, game = int(asked.get('from', ['0'])[0]), int(asked.get('count', ['100'])[0]), asked.get('top', [''])[0]
+        top = next((i for i, r in enumerate(rows) if game and r.get('game') == game), 0)
+        if game: first = top - top % count
+        self.out({'complete': complete, 'total': len(rows), 'from': first, 'top': top, 'letters': letters(rows) if 'path' in asked and 'game' not in asked else [], 'entries': rows[first:first + count]})
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)
-        path = urllib.parse.parse_qs(url.query).get('path', [''])[0]
+        asked = lambda key: urllib.parse.parse_qs(url.query).get(key, [''])[0]
+        path = asked('path')
         if url.path in ('/', '/setup'):
             if url.path == '/setup': network.update(mode='setup', name='', error='')
             self.out((web / ('setup.html' if url.path == '/setup' else 'index.html')).read_text()
                      .replace('<html lang="en"', '<html lang="en" class="gel"' if style == 'gel' else '<html lang="en"', 1), kind='text/html; charset=utf-8')
         elif url.path == '/api/v1/state': self.out(state())
-        elif url.path == '/api/v1/folder': self.out({'entries': card[path]}) if path in card else self.out('This folder cannot be read', 404)
+        elif url.path == '/api/v1/folder': self.rows(*folder_rows(path, asked('game'), asked('all'))) if path in card else self.out('This folder cannot be read', 404)
         elif url.path in ('/api/v1/favorites', '/api/v1/recent'):
             paths = favorites if url.path.endswith('favorites') else recent
-            self.out({'complete': True, 'entries': [{'name': p.rsplit('/', 1)[1], 'folder': False, 'from': p.rsplit('/', 1)[0]} for p in paths]})
+            self.rows(True, [{'type': 'disk', 'name': title(p.rsplit('/', 1)[1]), 'path': p, 'from': p.rsplit('/', 1)[0], 'here': p == drive['path']} for p in paths])
         elif url.path == '/api/v1/search':   # complete at the third time
             global searches
             searches += 1
-            words = urllib.parse.parse_qs(url.query).get('words', [''])[0].lower().split()
-            self.out({'complete': searches % 3 == 0, 'entries': [{**e, 'from': f} for f in card for e in card[f] if words and all(w in e['name'].lower() for w in words)]})
+            words = asked('words').lower().split()
+            self.rows(searches % 3 == 0, [{**e, 'from': f} for f in card for e in folder_rows(f, '', '')[1] if words and all(w in e['name'].lower() for w in words)][:200])
         elif url.path == '/api/v1/disk': self.out(b'DOS\0' + bytes(901116), kind='application/octet-stream')
         elif url.path == '/api/v1/cover': self.out(cover(), kind='image/png')
         elif url.path == '/api/v1/log': self.out('I (300) igotek: hello <b>there</b>\n' * 40, kind='text/plain')
@@ -142,7 +187,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if what == 'insert' and kept: drive.update(disks=[kept['name']], current=0)
         elif what == 'insert':
             folder, name = data['path'].rsplit('/', 1)
-            names = [e['name'] for e in card[folder] if '(Disk' in e['name']] if '(Disk' in name else [name]
+            names = [e['name'] for e in card[folder] if version(e['name']) == version(name)] if number(name) else [name]
             drive.update(disks=names, current=names.index(name), folder=folder, path=data['path'], from_card=True)
             drive.update(changed='World' in name, favorite=data['path'] in favorites)
             if data['path'] in recent: recent.remove(data['path'])

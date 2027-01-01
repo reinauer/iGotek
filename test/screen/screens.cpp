@@ -49,7 +49,8 @@ int main(int argc, char **argv) {
     std::string calls;
     lv_obj_t *main_page = lv_screen_active(), *settings = lv_obj_create(nullptr);
     MainScreen screen(main_page, {
-        .open_folder = [&](const std::string &p) { calls += "open " + p + ";"; },
+        .open_folder = [&](const std::string &p, const std::string &g, bool all) {
+            calls += "open " + p + (g.empty() ? "" : " game " + g) + (all ? " all" : "") + ";"; },
         .insert = [&](const std::string &p) { calls += "insert " + p + ";"; },
         .step = [&](int by) { calls += "step " + std::to_string(by) + ";"; },
         .eject = [&] { calls += "eject;"; },
@@ -81,7 +82,7 @@ int main(int argc, char **argv) {
     };
 
     View v;
-    v.library.folder = std::make_shared<LibraryView::Folder>();
+    v.library.folder = std::make_shared<Folder>();
     screen.update(v);
     save(out + "/no_card.ppm");
     CHECK(tap(80, 280) == "test;" && tap(300, 100).empty());
@@ -90,9 +91,13 @@ int main(int argc, char **argv) {
     save(out + "/unreadable.ppm");
 
     const auto folder = [&](const std::string &path, std::vector<CardEntry> entries) {
-        tidy(entries);
+        auto f = std::make_shared<Folder>();
+        f->path = path;
+        for (const auto &e : entries) f->files.add(e.name, e.size, e.folder);
+        f->files.sort();
+        f->make_rows();
         v.library.card = Card::State::kReady;
-        v.library.folder = std::make_shared<LibraryView::Folder>(LibraryView::Folder{LibraryView::List::kFolder, path, entries});
+        v.library.folder = f;
         screen.update(v);
     };
     const auto file = [](const std::string &name) { return CardEntry{name, 901120, false}; };
@@ -182,16 +187,17 @@ int main(int argc, char **argv) {
     v.library.any_favorites = false;
     screen.update(v);
     CHECK(tap(300, 60) == "list 2;" && tap(300, 44 + 48 + 5) == "open /Folder 1;" && tap(404, 20) == "search;");
-    auto found = std::make_shared<LibraryView::Folder>();
+    auto found = std::make_shared<Folder>();
     found->list = LibraryView::List::kFound;
     found->path = "gar";
-    found->searching = true;
+    found->reading = true;
     v.library.folder = found;
     screen.update(v);
     save(out + "/searching.ppm");
-    found = std::make_shared<LibraryView::Folder>(*found);
-    found->searching = false;
-    found->entries = {{"Garçons", 0, true, "/Größe"}, {"Příliš žluťoučký Garçon (Disk 2 of 3).adf", 0, false, "/Größe/Ελ"}, {"Ça va, Łódź, Ñandú, Ærø.adf", 0, false, ""}};
+    found = std::make_shared<Folder>(*found);
+    found->reading = false;
+    found->found = {{.tap = FolderRow::Tap::kFolder, .name = "Garçons", .path = "/Größe/Garçons", .from = "/Größe"},
+                    disk_row("/Größe/Ελ/Příliš žluťoučký Garçon (Disk 2 of 3).adf"), disk_row("/Ça va, Łódź, Ñandú, Ærø.adf")};
     v.library.folder = found;
     v.library.drive_folder = "";
     v.library.drive_path = "/Ça va, Łódź, Ñandú, Ærø.adf";
@@ -201,6 +207,80 @@ int main(int argc, char **argv) {
     save(out + "/found.ppm");
     CHECK(tap(300, 60) == "open /Größe/Garçons;" && tap(300, 44 + 48 + 5) == "insert /Größe/Ελ/Příliš žluťoučký Garçon (Disk 2 of 3).adf;");
     CHECK(tap(300, 44 + 48 * 2 + 5).empty() && tap(200, 20) == "open ;" && tap(131, 284) == "disk;" && tap(60, 284) == "eject;");
+
+    // A large folder: one row for each game, and letters beside them
+    std::vector<CardEntry> many = {{"Demos", 0, true}, file("1943 (1988)(Capcom).zip"), file("Lemmings (1991)(Psygnosis).zip")};
+    for (const char *tags : {"(Disk 1 of 2)", "(Disk 2 of 2)", "(Disk 1 of 2)[cr ABC][t +3]", "(Disk 2 of 2)[cr ABC][t +3]",
+                             "(GB)(en)(Disk 1 of 2)[cr A Very Long Name of a Group][t +3 Another One][b]"})
+        many.push_back(file(std::string("Lemmings (1991)(Psygnosis)") + tags + ".zip"));
+    for (char c = 'A'; c <= 'Z'; c++)
+        for (int i = 1; i <= 9 && c != 'Q'; i++)
+            for (int d = 1; d <= 1 + i % 3; d++)
+                many.push_back(file(std::string(1, c) + "ame Number " + std::to_string(i) + " (1990)(Firm)(Disk " + std::to_string(d) + " of " + std::to_string(1 + i % 3) + ").zip"));
+    v.drive = {};
+    v.library.drive_path.clear();
+    folder("/TOSEC", many);
+    const auto touch_letter = [&](int letter, const std::string &picture) {
+        finger = {470, 44 + (2 * letter + 1) * 276 / 54}, touching = true;
+        if (picture.empty()) run();
+        else save(out + picture);
+        touching = false;
+        run();
+        return tap(300, 60);
+    };
+    save(out + "/large.ppm");
+    CHECK(tap(300, 60) == "open /TOSEC/Demos;" && tap(300, 44 + 48 + 5) == "insert /TOSEC/1943 (1988)(Capcom).zip;");
+    CHECK(touch_letter(19, "/letters.ppm") == "insert /TOSEC/Same Number 1 (1990)(Firm)(Disk 1 of 2).zip;");
+    CHECK(touch_letter(17, "") == "insert /TOSEC/Rame Number 1 (1990)(Firm)(Disk 1 of 2).zip;");   // there is no Q
+    CHECK(touch_letter(0, "") == "open /TOSEC/Demos;");
+    CHECK(touch_letter(12, "") == "insert /TOSEC/Lame Number 1 (1990)(Firm)(Disk 1 of 2).zip;");
+    save(out + "/large_l.ppm");
+    touch_letter(26, "");
+    for (int i = 0; i < 20; i++) run();
+    CHECK(tap(300, 310) == "insert /TOSEC/Zame Number 6 (1990)(Firm)(Disk 1 of 1).zip;");
+    // Its versions, and the way back
+    const auto large = v.library.folder;
+    const size_t lemmings = large->row_of("Lemmings");
+    CHECK(large->row(lemmings).tap == FolderRow::Tap::kGame);
+    v.library.folder = std::make_shared<Folder>(large->only("Lemmings", false));
+    v.drive = {{"Lemmings (1991)(Psygnosis)(Disk 1 of 2)[cr ABC][t +3].adf", "b"}, 1};
+    v.library.drive_path = "/TOSEC/Lemmings (1991)(Psygnosis)(Disk 2 of 2)[cr ABC][t +3].zip";
+    screen.update(v);
+    save(out + "/versions.ppm");
+    CHECK(tap(200, 20) == "open /TOSEC;");
+    int versions = 0, in_drive = 0;
+    for (int i = 0; i < 5; i++) {
+        const std::string c = tap(300, 44 + 48 * i + 5);
+        versions += c.starts_with("insert /TOSEC/Lemmings (1991)(Psygnosis)");
+        in_drive += c.empty();
+        if (i == 4) CHECK(c == "open /TOSEC game Lemmings all;");
+    }
+    CHECK(versions == 3 && in_drive == 1);
+    v.library.folder = std::make_shared<Folder>(large->only("Lemmings", true));
+    screen.update(v);
+    save(out + "/all_files.ppm");
+    CHECK(tap(200, 20) == "open /TOSEC game Lemmings;" && tap(300, 60).starts_with("insert "));
+    v.library.folder = large;
+    screen.update(v);
+    save(out + "/large_back.ppm");
+    CHECK(tap(300, 44 + 48 * 2 + 5) == "open /TOSEC game Lemmings;");
+    // More of it arrives: what is on top stays there
+    auto more = std::make_shared<Folder>(*large);
+    for (int i = 0; i < 30; i++) more->files.add("Aaa " + std::to_string(i) + ".adf", 901120, false);
+    more->files.sort();
+    more->make_rows();
+    v.library.folder = more;
+    screen.update(v);
+    CHECK(tap(300, 44 + 48 * 2 + 5) == "open /TOSEC game Lemmings;");
+    auto reading = std::make_shared<Folder>(*more);
+    reading->reading = true;
+    v.library.folder = reading;
+    screen.update(v);
+    save(out + "/reading.ppm");
+    v.library.folder = found;
+    v.library.drive_path = "/Ça va, Łódź, Ñandú, Ærø.adf";
+    v.drive = {{"Ça va, Łódź, Ñandú, Ærø.adf"}, 0};
+    screen.update(v);
 
     CHECK(tap(450, 20).empty() && lv_screen_active() == settings);
     save(out + "/settings_off.ppm");
@@ -298,7 +378,8 @@ int main(int argc, char **argv) {
     for (auto *&p : pages) p = lv_obj_create(nullptr);
     {
         MainScreen m(pages[0], {
-            .open_folder = [&](const std::string &p) { calls += "open " + p + ";"; },
+            .open_folder = [&](const std::string &p, const std::string &g, bool all) {
+            calls += "open " + p + (g.empty() ? "" : " game " + g) + (all ? " all" : "") + ";"; },
             .insert = [&](const std::string &p) { calls += "insert " + p + ";"; },
             .step = [&](int by) { calls += "step " + std::to_string(by) + ";"; },
             .eject = [&] { calls += "eject;"; },
@@ -309,13 +390,12 @@ int main(int argc, char **argv) {
             .search_page = [&] { calls += "search;"; }});
         lv_screen_load(pages[0]);
         View nothing;
-        nothing.library.folder = std::make_shared<LibraryView::Folder>();
+        nothing.library.folder = std::make_shared<Folder>();
         m.update(nothing);
         save(out + "/upright_no_card.ppm");
         CHECK(tap(240, 140) == "test;");
-        tidy(root);
-        v.library.folder = std::make_shared<LibraryView::Folder>(LibraryView::Folder{LibraryView::List::kFolder, "", root});
-        v.library.any_favorites = true;
+        v.library.any_recent = v.library.any_favorites = true;
+        folder("", root);
         v.drive = {{}, 1};
         for (int i = 1; i <= 11; i++) v.drive.disks.push_back(monkey + std::to_string(i) + " of 11).adf");
         v.gotek->connected = v.gotek->writing = true;

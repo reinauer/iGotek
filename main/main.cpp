@@ -75,7 +75,7 @@ private:
 class NoCard : public igotek::Card {
 public:
     State check() override { return State::kMissing; }
-    bool list(const std::string &, std::vector<igotek::CardEntry> &) override { return false; }
+    std::unique_ptr<igotek::FolderReader> read_folder(const std::string &) override { return nullptr; }
     std::shared_ptr<igotek::ImageStore> open(const std::string &) override { return nullptr; }
     bool exists(const std::string &) override { return false; }
     std::unique_ptr<igotek::NewFile> create(const std::string &) override { return nullptr; }
@@ -248,7 +248,7 @@ extern "C" void app_main() {
     if (!igotek::start_screen(esp_app_get_description()->version, {
             .view = view,
             .main = {
-                .open_folder = [](const std::string &path) { do_later([=] { library.open_folder(path); }); },
+                .open_folder = [](const std::string &path, const std::string &game, bool all_files) { do_later([=] { library.open_folder(path, game, all_files); }); },
                 .insert = [](const std::string &path) { do_later([=] { library.insert(path); }); },
                 .step = [](int by) { do_later([=] { library.step(by); }); },
                 .eject = [] { do_later([] { library.eject(); }); },

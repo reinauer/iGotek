@@ -225,20 +225,42 @@ esp_err_t get_cover(httpd_req_t *r) {
     return httpd_resp_send(r, (const char *)cover->file.data(), cover->file.size());
 }
 
-esp_err_t send_entries(httpd_req_t *r, const std::vector<CardEntry> &entries, bool complete) {
+// Some rows of a list, as asked for with "from" and "count". Or those around the game
+// "top", which the user is looking at while more of them come
+esp_err_t send_rows(httpd_req_t *r, const Folder &folder) {
+    const std::string wanted = query(r, "count"), game = query(r, "top");
+    const size_t rows = folder.rows(), count = wanted.empty() ? 100 : std::strtoul(wanted.c_str(), nullptr, 10);
+    const size_t top = game.empty() ? 0 : folder.row_of(game);
+    const size_t from = std::min<size_t>(game.empty() || !count ? std::strtoul(query(r, "from").c_str(), nullptr, 10) : top - top % count, rows);
+    const size_t end = from + std::min(count, rows - from);
+    const auto v = web->view();
+    const std::string drive = v.library.disk_from_card && v.drive.current >= 0 ? v.library.drive_path : "";
     // In pieces, as it may be long
     httpd_resp_set_type(r, "application/json");
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
-    std::string text = complete ? "{\"complete\":true,\"entries\":[" : "{\"complete\":false,\"entries\":[";
-    for (size_t i = 0; i < entries.size(); i++) {
+    std::string text = std::string("{\"complete\":") + (folder.reading ? "false" : "true") + ",\"total\":" + std::to_string(rows) +
+                       ",\"from\":" + std::to_string(from) + ",\"top\":" + std::to_string(top) + ",\"letters\":[";
+    for (const uint32_t l : folder.letters()) text += std::to_string(l) + ",";
+    if (text.back() == ',') text.pop_back();
+    text += "],\"entries\":[";
+    for (size_t i = from; i < end; i++) {
+        static constexpr const char *kTypes[] = {"disk", "folder", "game", "files"};
+        const FolderRow row = folder.row(i, drive);
         Json e = object();
-        add(e.get(), "name", entries[i].name);
-        add(e.get(), "folder", entries[i].folder);
-        if (entries[i].size) add(e.get(), "size", (double)entries[i].size);
-        if (!entries[i].from.empty()) add(e.get(), "from", entries[i].from);
+        add(e.get(), "type", kTypes[(int)row.tap]);
+        add(e.get(), "name", row.name);
+        add(e.get(), "path", row.path);
+        if (!row.game.empty()) add(e.get(), "game", row.game);
+        if (folder.list != LibraryView::List::kFolder) add(e.get(), "from", row.from);
+        if (row.size) add(e.get(), "size", (double)row.size);
+        if (row.number == DiskName::kSave) add(e.get(), "disk", "Save");
+        else if (row.number != DiskName::kNone) add(e.get(), "disk", (double)row.number);
+        if (row.disks > 1) add(e.get(), "disks", (double)row.disks);
+        if (row.versions > 1) add(e.get(), "versions", (double)row.versions);
+        if (row.here) add(e.get(), "here", true);
         const std::unique_ptr<char, decltype(&cJSON_free)> one(cJSON_PrintUnformatted(e.get()), cJSON_free);
         if (!one) return ESP_FAIL;
-        if (i) text += ',';
+        if (i > from) text += ',';
         text += one.get();
         if (text.size() < 4096) continue;
         if (httpd_resp_send_chunk(r, text.data(), text.size()) != ESP_OK) return ESP_FAIL;
@@ -249,34 +271,32 @@ esp_err_t send_entries(httpd_req_t *r, const std::vector<CardEntry> &entries, bo
     return httpd_resp_send_chunk(r, nullptr, 0);
 }
 
+// With "game" only its versions, and with "all" each of its files. Not complete: ask
+// again, as iGotek is still reading
 esp_err_t get_folder(httpd_req_t *r) {
-    const std::string path = query(r, "path");
+    const std::string path = query(r, "path"), game = query(r, "game");
     if (!valid_path(path)) return fail(r, "400 Bad Request", "Not a valid folder");
-    std::vector<CardEntry> entries;
-    bool ok = false;
-    web->run([&] { ok = web->library.list(path, entries); });
-    if (!ok) return fail(r, "404 Not Found", "This folder cannot be read");
-    return send_entries(r, entries, true);
+    std::shared_ptr<const Folder> folder;
+    web->run([&] { folder = web->library.folder(path, game, !query(r, "all").empty()); });
+    if (folder->failed) return fail(r, "404 Not Found", "This folder cannot be read");
+    return send_rows(r, *folder);
 }
 
 // Disks from all over the card. "from" is the folder of each
-esp_err_t get_favorites(httpd_req_t *r) {
-    std::vector<CardEntry> entries;
-    web->run([&] { entries = web->library.list(LibraryView::List::kFavorites); });
-    return send_entries(r, entries, true);
+esp_err_t send_list(httpd_req_t *r, LibraryView::List list) {
+    Folder folder;
+    folder.list = list;
+    web->run([&] { folder.found = web->library.list(list); });
+    return send_rows(r, folder);
 }
-esp_err_t get_recent(httpd_req_t *r) {
-    std::vector<CardEntry> entries;
-    web->run([&] { entries = web->library.list(LibraryView::List::kRecent); });
-    return send_entries(r, entries, true);
-}
-// Not complete: ask again, as iGotek is still reading the names on the card
+esp_err_t get_favorites(httpd_req_t *r) { return send_list(r, LibraryView::List::kFavorites); }
+esp_err_t get_recent(httpd_req_t *r) { return send_list(r, LibraryView::List::kRecent); }
 esp_err_t get_search(httpd_req_t *r) {
+    Folder folder;
+    folder.list = LibraryView::List::kFound;
     const std::string words = query(r, "words");
-    std::vector<CardEntry> entries;
-    bool complete = false;
-    web->run([&] { complete = web->library.search(words, entries); });
-    return send_entries(r, entries, complete);
+    web->run([&] { folder.reading = !web->library.search(words, folder.found); });
+    return send_rows(r, folder);
 }
 
 esp_err_t post_favorite(httpd_req_t *r) {
@@ -425,10 +445,7 @@ esp_err_t post_file(httpd_req_t *r) {
         ok = ok && file->finish();
         file.reset();
         if (!ok) return;
-        web->library.forget_index();
-        const auto shown = web->library.view().folder;
-        if (shown->list == LibraryView::List::kFolder && shown->path == path.substr(0, path.rfind('/')))
-            web->library.open_folder(shown->path);
+        web->library.add_file(path, (uint32_t)r->content_len);
     });
     if (!ok) return fail(r, "507 Insufficient Storage", "The card did not take it");
     return send(r, state_json());

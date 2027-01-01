@@ -69,6 +69,11 @@ of 2).adf` or `Lemmings (01).adf`. The arrows change between them.
   disks. iGotek unpacks them to `iGotek/Unpacked`, which takes about two seconds,
   and removes the disk from there when another one goes in. If the Amiga has written
   to it, it stays. The ZIP file never changes. Only the first disk in it is used.
+- **Large folders**, such as all games of the TOSEC collection, have one row for
+  each game. If there are several versions, a tap shows them, and "All files" at
+  the end shows every single disk. Slide along the letters beside the list to get to
+  another part of it. iGotek remembers what is in a large folder, so only the first
+  time takes a while, and it notices by itself when you have added something.
 - **Search** finds disks and folders all over the card. Every word must be in the
   name or in the names of the folders around it.
 - **Favorites** and **recent disks** are on top of the card's folders. They are

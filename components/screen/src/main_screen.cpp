@@ -12,6 +12,7 @@ const lv_color_t kPaper = LV_COLOR_MAKE(0xf6, 0xf6, 0xf4), kLine = LV_COLOR_MAKE
 const lv_color_t kRed = LV_COLOR_MAKE(0xc2, 0x3b, 0x22);
 constexpr int kTracks = 80;
 constexpr int kRowHeight = 48;
+constexpr int kLettersWidth = 28;
 
 // Where things are. The drive is on the left, or on top if the screen stands upright
 struct Place { int x, y; };
@@ -153,17 +154,17 @@ void MainScreen::draw_icon(lv_event_t *e) {
     lv_layer_t *l = lv_event_get_layer(e);
     const lv_area_t a = area_of(e);
     const int x = a.x1 + 12, y = a.y1 + 13;
-    if (gel && row->here) {
+    if (gel && row->entry.here) {
         draw_blue(l, a, 0);
         draw_gloss(l, a, 0);
     } else if (gel && row->index % 2) {
         fill(l, a.x1, a.y1, lv_area_get_width(&a), lv_area_get_height(&a), kOddRow);
     }
     if (row->index < (int)lists.size()) return;
-    const auto &entries = row->screen->view_.library.folder->entries;
-    if (row->index - lists.size() >= entries.size()) return;
-    const CardEntry &entry = entries[row->index - lists.size()];
-    if (gel && entry.folder) {
+    const FolderRow &entry = row->entry;
+    const bool folder = entry.tap == FolderRow::Tap::kFolder;
+    const lv_color_t color = disk_color(entry.game.empty() ? entry.name : entry.game);
+    if (gel && folder) {
         const Stop top = {LV_COLOR_MAKE(0xa9, 0xc6, 0xf5), 0}, bottom = {LV_COLOR_MAKE(0x3a, 0x62, 0xb4), 255};
         round_fill(l, {x, y + 1, x + 10, y + 8}, 2, kDeepBlue);
         round_fill(l, {x, y + 4, x + 23, y + 20}, 3, kDeepBlue);
@@ -171,8 +172,8 @@ void MainScreen::draw_icon(lv_event_t *e) {
         gradient(l, {x + 1, y + 5, x + 22, y + 19}, 2, {top, bottom});
         return fill(l, x + 2, y + 8, 20, 1, LV_COLOR_MAKE(0xd8, 0xe5, 0xfb));
     }
-    if (gel) return draw_gel_floppy(l, x - 1, y - 1, 24, disk_color(parse_disk_name(entry.name).title));
-    if (entry.folder) {
+    if (gel) return draw_gel_floppy(l, x - 1, y - 1, 24, color);
+    if (folder) {
         fill(l, x, y + 2, 10, 4, kBlack);
         fill(l, x, y + 5, 22, 15, kBlack);
         fill(l, x + 1, y + 3, 8, 4, kBlue);
@@ -180,13 +181,13 @@ void MainScreen::draw_icon(lv_event_t *e) {
         return;
     }
     fill(l, x, y, 22, 22, kBlack);
-    fill(l, x + 1, y + 1, 20, 20, disk_color(parse_disk_name(entry.name).title));
+    fill(l, x + 1, y + 1, 20, 20, color);
     fill(l, x + 6, y + 1, 10, 6, kPaper);
     fill(l, x + 4, y + 12, 14, 9, kPaper);
 }
 
 MainScreen::MainScreen(lv_obj_t *parent, MainCalls calls) : calls_(std::move(calls)) {
-    view_.library.folder = std::make_shared<LibraryView::Folder>();
+    view_.library.folder = std::make_shared<Folder>();
     prepare_page(parent);
     build_drive(parent);
     build_list(parent);
@@ -251,7 +252,10 @@ void MainScreen::build_list(lv_obj_t *parent) {
     back_ = invisible_button(bar, 0, 0, 200, kBarHeight, [](lv_event_t *e) {
         auto *self = (MainScreen *)lv_event_get_user_data(e);
         const auto &folder = *self->view_.library.folder;
-        self->calls_.open_folder(folder.list == LibraryView::List::kFolder ? folder.path.substr(0, folder.path.rfind('/')) : "");
+        if (folder.list != LibraryView::List::kFolder) self->calls_.open_folder("", "", false);
+        else if (folder.all_files) self->calls_.open_folder(folder.path, folder.game, false);
+        else if (!folder.game.empty()) self->calls_.open_folder(folder.path, "", false);
+        else self->calls_.open_folder(folder.path.substr(0, folder.path.rfind('/')), "", false);
     }, this);
     back_arrow(back_);
     lv_obj_t *settings = invisible_button(bar, list_width_ - 52, 0, 52, kBarHeight, [](lv_event_t *e) {
@@ -272,6 +276,9 @@ void MainScreen::build_list(lv_obj_t *parent) {
         auto *self = (MainScreen *)lv_event_get_user_data(e);
         self->last_scroll_ = lv_tick_get();
         self->place_rows(false);
+        if (self->letter_in_sight() == self->letter_) return;
+        self->letter_ = self->letter_in_sight();
+        lv_obj_invalidate(self->strip_);
     }, LV_EVENT_SCROLL, this);
     end_ = box(list_, 0, 0, 1, 1, kGrey, false);
     for (Row &row : rows_) {
@@ -296,41 +303,134 @@ void MainScreen::build_list(lv_obj_t *parent) {
     }
     message_ = label(parent, &kFont16, LV_ALIGN_TOP_LEFT, at.list_x + 14, at.list_y + kBarHeight + 16);
     lv_obj_set_width(message_, list_width_ - 28);
+    build_letters(parent);
+}
+
+// --- The letters beside a long list ---
+
+void MainScreen::build_letters(lv_obj_t *parent) {
+    const Layout at = layout();
+    strip_ = box(parent, at.list_x + list_width_ - kLettersWidth, at.list_y + kBarHeight, kLettersWidth, list_height_, kGrey, false);
+    lv_obj_set_clickable(strip_, true);
+    lv_obj_add_event_cb(strip_, draw_letters, LV_EVENT_DRAW_MAIN_END, this);
+    for (const auto event : {LV_EVENT_PRESSED, LV_EVENT_PRESSING, LV_EVENT_RELEASED, LV_EVENT_PRESS_LOST})
+        lv_obj_add_event_cb(strip_, [](lv_event_t *e) { ((MainScreen *)lv_event_get_user_data(e))->slide(e); }, event, this);
+    big_ = box(parent, at.list_x + list_width_ - kLettersWidth - 76, 0, 60, 60, kBlue, false);
+    lv_obj_set_style_bg_opa(big_, LV_OPA_TRANSP, 0);
+    lv_obj_add_event_cb(big_, [](lv_event_t *e) {
+        lv_layer_t *l = lv_event_get_layer(e);
+        const lv_area_t a = area_of(e);
+        if (gel) return draw_gel_button(l, a, 14, true, false);
+        fill(l, a.x1, a.y1, lv_area_get_width(&a), lv_area_get_height(&a), kBlue);
+        frame(l, a, kWhite, kBlack);
+    }, LV_EVENT_DRAW_MAIN_END, nullptr);
+    big_text_ = label(big_, &lv_font_montserrat_28, LV_ALIGN_CENTER, 0, 0);
+    lv_obj_set_style_text_color(big_text_, kWhite, 0);
+    show(strip_, false);
+    show(big_, false);
+}
+
+// The last letter whose games have begun above or in the first row
+int MainScreen::letter_in_sight() const {
+    if (letters_.empty()) return -1;
+    const uint32_t row = std::max<int>(0, lv_obj_get_scroll_y(list_) / kRowHeight - (int)lists_.size());
+    int letter = 0;
+    for (size_t i = 1; i < Folder::kLetters; i++)
+        if (letters_[i] <= row && letters_[i] < letters_[i + 1]) letter = (int)i;
+    return letter;
+}
+
+void MainScreen::draw_letters(lv_event_t *e) {
+    const auto *self = (MainScreen *)lv_event_get_user_data(e);
+    lv_layer_t *l = lv_event_get_layer(e);
+    const lv_area_t a = area_of(e);
+    const int height = lv_area_get_height(&a);
+    if (self->letters_.empty()) return;
+    fill(l, a.x1, a.y1, 1, height, gel ? kSeparator : kBlack);
+    for (int i = 0; i < (int)Folder::kLetters; i++) {
+        const int top = a.y1 + i * height / (int)Folder::kLetters, middle = top + height / (int)Folder::kLetters / 2;
+        const bool now = i == self->letter_, any = !i || self->letters_[i] < self->letters_[i + 1];
+        const lv_area_t mark = {a.x1 + 4, middle - 6, a.x2 - 3, middle + 7};
+        if (now && gel) draw_blue(l, mark, 7);
+        else if (now) fill(l, mark.x1, mark.y1, lv_area_get_width(&mark), 14, kBlue);
+        const char text[2] = {i ? (char)('A' + i - 1) : '#', 0};
+        lv_draw_label_dsc_t d;
+        lv_draw_label_dsc_init(&d);
+        d.font = &lv_font_montserrat_10;
+        d.text = text;
+        d.text_local = true;
+        d.align = LV_TEXT_ALIGN_CENTER;
+        static const lv_color_t kNone = LV_COLOR_MAKE(0x84, 0x86, 0x84);
+        d.color = now ? kWhite : !any ? kNone : gel ? kDeepBlue : kBlack;
+        const int line = lv_font_get_line_height(d.font);
+        const lv_area_t place = {a.x1 + 1, middle - line / 2, a.x2, middle - line / 2 + line - 1};
+        lv_draw_label(l, &d, &place);
+    }
+}
+
+void MainScreen::slide(lv_event_t *e) {
+    const auto event = lv_event_get_code(e);
+    if (letters_.empty() || event == LV_EVENT_RELEASED || event == LV_EVENT_PRESS_LOST) return show(big_, false);
+    lv_point_t p;
+    lv_indev_get_point(lv_indev_active(), &p);
+    lv_area_t a;
+    lv_obj_get_coords(strip_, &a);
+    const int letter = std::clamp<int>((p.y - a.y1) * (int)Folder::kLetters / lv_area_get_height(&a), 0, Folder::kLetters - 1);
+    const char text[2] = {letter ? (char)('A' + letter - 1) : '#', 0};
+    const bool same = !lv_obj_is_hidden(big_) && !lv_strcmp(lv_label_get_text(big_text_), text);
+    if (same) return;
+    set_text(big_text_, text);
+    lv_obj_set_y(big_, std::clamp<int>(p.y - 30, a.y1 + 4, a.y2 - 64));
+    show(big_, true);
+    // The lists on top belong to the first one
+    const int row = letter ? (int)(letters_[letter] + lists_.size()) : 0, count = (int)(lists_.size() + view_.library.folder->rows());
+    lv_obj_scroll_to_y(list_, std::clamp(row * kRowHeight, 0, std::max(0, count * kRowHeight - list_height_)), LV_ANIM_OFF);
 }
 
 void MainScreen::tap(const Row &row) {
-    const auto &folder = *view_.library.folder;
+    using Tap = FolderRow::Tap;
     if (stopped_list_ || row.index < 0) return;
     if (row.index < (int)lists_.size()) return calls_.open_list(lists_[row.index]);
-    if (row.index - lists_.size() >= folder.entries.size()) return;
-    const CardEntry &e = folder.entries[row.index - lists_.size()];
-    if (e.folder) calls_.open_folder(folder.path_of(e));
-    else if (!in_drive(e)) calls_.insert(folder.path_of(e));
-}
-
-bool MainScreen::in_drive(const CardEntry &e) const {
-    return !e.folder && view_.library.disk_from_card && view_.drive.current >= 0 &&
-           view_.library.drive_path == view_.library.folder->path_of(e);
+    const FolderRow &e = row.entry;
+    if (e.tap != Tap::kInsert) calls_.open_folder(e.path, e.game, e.tap == Tap::kAllFiles);
+    else if (!e.here) calls_.insert(e.path);
 }
 
 void MainScreen::fill_row(Row &row) {
+    using Tap = FolderRow::Tap;
     const bool special = row.index < (int)lists_.size();
     const auto &folder = *view_.library.folder;
-    static const CardEntry kLists[] = {{"Favorites", 0, true}, {"Recent disks", 0, true}};
-    const CardEntry &e = special ? kLists[lists_[row.index] == LibraryView::List::kRecent] : folder.entries[row.index - lists_.size()];
+    const bool from_card = view_.library.disk_from_card && view_.drive.current >= 0;
+    if (special) row.entry = {.tap = Tap::kFolder, .name = lists_[row.index] == LibraryView::List::kRecent ? "Recent disks" : "Favorites", .path = ""};
+    else row.entry = folder.row(row.index - lists_.size(), from_card ? view_.library.drive_path : "");
+    const FolderRow &e = row.entry;
     // Lists from all over the card also tell the folder
     const bool with_folder = folder.list != LibraryView::List::kFolder;
-    const bool here = row.here = in_drive(e);
-    lv_obj_set_style_bg_opa(row.box, here && !gel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-    for (auto *o : {row.name, row.from, row.info}) lv_obj_set_style_text_color(o, here && gel ? kWhite : kBlack, 0);
-    const DiskName d = e.folder ? DiskName{e.name} : parse_disk_name(e.name);
-    set_text(row.name, (d.version.empty() ? d.title : d.title + " " + d.version).c_str());
+    const bool version = !folder.game.empty() && e.tap == Tap::kInsert;
+    lv_obj_set_style_bg_opa(row.box, e.here && !gel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    for (auto *o : {row.name, row.from, row.info}) lv_obj_set_style_text_color(o, e.here && gel ? kWhite : kBlack, 0);
+    set_text(row.name, e.name.c_str());
     // Long names lose their end, so the number of the disk has its own place
-    set_text(row.info, e.folder ? LV_SYMBOL_RIGHT : d.number == DiskName::kSave ? "Save" : d.numbered() ? ("Disk " + std::to_string(d.number)).c_str()
-                       : here ? "In drive" : e.size ? size_text(e.size).c_str() : "");
+    std::string info;
+    if (e.tap == Tap::kFolder) info = LV_SYMBOL_RIGHT;
+    else if (e.tap == Tap::kAllFiles || (e.tap == Tap::kGame && e.versions > 1)) info = std::to_string(e.versions) + " " LV_SYMBOL_RIGHT;
+    else if (e.number == DiskName::kSave) info = "Save";
+    else if (e.number != DiskName::kNone) info = "Disk " + std::to_string(e.number);
+    else if (e.disks > 1) info = std::to_string(e.disks) + " disks";
+    else if (e.here) info = "In drive";
+    // All floppies have the same size
+    else if (e.size > 2048 * 1024) info = size_text(e.size);
+    set_text(row.info, info.c_str());
     lv_obj_update_layout(row.info);
-    const int width = list_width_ - 6 - 44 - 18 - lv_obj_get_width(row.info);
-    lv_obj_set_size(row.name, width, 19);
+    const int width = lv_obj_get_width(row.box) - 44 - 18 - lv_obj_get_width(row.info);
+    lv_obj_set_style_text_font(row.name, version ? &kFont14 : &kFont16, 0);
+    lv_obj_set_size(row.name, width, version ? 34 : 19);
+    // In the middle, also if it needs one line only
+    if (version) {
+        lv_point_t size;
+        lv_text_get_size(&size, e.name.c_str(), &kFont14, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        if (size.x <= width) lv_obj_set_height(row.name, 17);
+    }
     lv_obj_align(row.name, LV_ALIGN_LEFT_MID, special ? 14 : 44, with_folder ? -9 : 0);
     lv_obj_set_size(row.from, width, 17);
     set_text(row.from, !with_folder ? "" : e.from.empty() ? "SD card" : e.from.c_str() + 1);
@@ -338,7 +438,7 @@ void MainScreen::fill_row(Row &row) {
 }
 
 void MainScreen::place_rows(bool refresh) {
-    const int count = (int)(lists_.size() + view_.library.folder->entries.size());
+    const int count = (int)(lists_.size() + view_.library.folder->rows());
     const int first = std::max<int>(0, lv_obj_get_scroll_y(list_) / kRowHeight);
     for (int i = first; i < first + kRows; i++) {
         Row &row = rows_[i % kRows];
@@ -354,37 +454,65 @@ void MainScreen::place_rows(bool refresh) {
     }
 }
 
-void MainScreen::show_folder(const LibraryView::Folder *previous) {
+void MainScreen::show_folder(const Folder *previous) {
     const auto &folder = *view_.library.folder;
     using List = LibraryView::List;
-    const bool deep = folder.list != List::kFolder || !folder.path.empty(), ready = view_.library.card == Card::State::kReady;
+    const bool deep = folder.list != List::kFolder || !folder.path.empty() || !folder.game.empty(), ready = view_.library.card == Card::State::kReady;
+    const int old_special = (int)lists_.size();
     lists_.clear();
     if (!deep && ready && view_.library.any_favorites) lists_.push_back(List::kFavorites);
     if (!deep && ready && view_.library.any_recent) lists_.push_back(List::kRecent);
-    const int special = (int)lists_.size(), count = special + (int)folder.entries.size();
+    const int special = (int)lists_.size(), count = special + (int)folder.rows();
     show(back_, deep);
     show(glass_, ready);
-    set_text(folder_, folder.list == List::kFavorites ? "Favorites" : folder.list == List::kRecent ? "Recent disks"
-                      : deep ? base(folder.path).c_str() : "SD card");
+    const std::string name = folder.list == List::kFavorites ? "Favorites" : folder.list == List::kRecent ? "Recent disks"
+                             : !folder.game.empty() ? folder.game : deep ? base(folder.path) : "SD card";
+    set_text(folder_, folder.list == List::kFolder && folder.reading ? ("Reading " + name + "...").c_str() : name.c_str());
     const int left = !deep ? 12 : gel ? kRoundWidth + 2 : 36;
     lv_obj_align(folder_, LV_ALIGN_LEFT_MID, left, 0);
     lv_obj_set_size(folder_, list_width_ - 100 - left, 23);
 
-    // On the way up, show the folder we came from
     int at = 0;
-    if (previous && previous->list == List::kFolder && folder.list == List::kFolder && previous->path.size() > folder.path.size() && previous->path.starts_with(folder.path + "/")) {
-        const std::string rest = previous->path.substr(folder.path.size() + 1), child = rest.substr(0, rest.find('/'));
-        for (int i = special; i < count; i++)
-            if (folder.entries[i - special].folder && folder.entries[i - special].name == child) at = (i - 2) * kRowHeight;
+    const auto row_of_folder = [&](const std::string &wanted) {
+        for (int i = special; i < count && folder.row(i - special).tap == FolderRow::Tap::kFolder; i++)
+            if (folder.row(i - special).name == wanted) return i;
+        return -1;
+    };
+    if (previous && previous->same_place(folder)) {
+        // The same list with more in it: what is on top stays there
+        const int y = lv_obj_get_scroll_y(list_), top = y / kRowHeight - old_special;
+        at = y ? y + (special - old_special) * kRowHeight : 0;
+        if (folder.list == List::kFolder && folder.game.empty() && top > 0 && top < (int)previous->rows()) {
+            const FolderRow r = previous->row(top);
+            const int now = r.tap == FolderRow::Tap::kFolder ? row_of_folder(r.name) : special + (int)folder.row_of(r.game);
+            if (now >= 0) at = now * kRowHeight + y % kRowHeight;
+        }
+    } else if (previous && previous->list == List::kFolder && folder.list == List::kFolder && folder.game.empty()) {
+        // On the way up, show the game or the folder we came from
+        if (previous->path == folder.path) at = (special + (int)folder.row_of(previous->game) - 2) * kRowHeight;
+        else if (previous->path.size() > folder.path.size() && previous->path.starts_with(folder.path + "/")) {
+            const std::string rest = previous->path.substr(folder.path.size() + 1);
+            at = (row_of_folder(rest.substr(0, rest.find('/'))) - 2) * kRowHeight;
+        }
     }
+    letters_ = folder.letters();
+    show(strip_, !letters_.empty());
+    if (letters_.empty()) show(big_, false);
+    const int width = list_width_ - (letters_.empty() ? 0 : kLettersWidth);
+    lv_obj_set_width(list_, width);
+    lv_obj_set_scrollbar_mode(list_, letters_.empty() ? LV_SCROLLBAR_MODE_AUTO : LV_SCROLLBAR_MODE_OFF);
     lv_obj_set_y(end_, std::max(0, count * kRowHeight - 1));
-    // The same list with more in it stays where it is
-    if (previous && previous->list == folder.list && previous->path == folder.path) at = lv_obj_get_scroll_y(list_);
     // The rows of the old list must not make the new one longer
-    for (Row &row : rows_) row.index = -1, lv_obj_set_y(row.box, 0);
+    for (Row &row : rows_) {
+        row.index = -1;
+        lv_obj_set_y(row.box, 0);
+        lv_obj_set_width(row.box, width - (gel || !letters_.empty() ? 0 : 6));
+    }
     lv_obj_update_layout(list_);
     lv_obj_scroll_to_y(list_, std::clamp(at, 0, std::max(0, count * kRowHeight - list_height_)), LV_ANIM_OFF);
     last_scroll_ = 0;
+    letter_ = letter_in_sight();
+    lv_obj_invalidate(strip_);
     place_rows(true);
 }
 
@@ -416,8 +544,9 @@ void MainScreen::update(const View &v) {
     set_text(message_, l.card == Card::State::kMissing      ? "No SD card.\n\nPut one in to see your disks here."
                        : l.card == Card::State::kUnreadable ? "This SD card cannot be read.\n\nIt must be formatted as FAT32."
                        : l.folder->failed                   ? "This folder cannot be read."
-                       : !l.folder->entries.empty() || !lists_.empty() ? ""
-                       : l.folder->list == LibraryView::List::kFound ? (l.folder->searching ? "Searching..." : "Nothing found.")
+                       : l.folder->rows() || !lists_.empty() ? ""
+                       : l.folder->list == LibraryView::List::kFound ? (l.folder->reading ? "Searching..." : "Nothing found.")
+                       : l.folder->reading ? ""
                        : "No disks here.");
 
     // The drive

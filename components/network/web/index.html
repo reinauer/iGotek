@@ -39,6 +39,16 @@ h3 { margin: 28px 0 8px; font-size: 18px }
 .row.here { background: #68b }
 .row span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere }
 .row small { display: block; font-size: 14px }
+.row span:last-child { flex: none }
+/* A long list comes in parts, when they are in sight. --rows: in this one */
+.part { min-height: calc(var(--rows) * 52px) }
+#shelf { display: flex; gap: 8px; align-items: flex-start }
+#list { flex: 1; min-width: 0 }
+#letters { position: sticky; top: 8px; display: flex; flex-direction: column; flex: none; width: 30px; max-height: 720px; touch-action: none; cursor: pointer; user-select: none; -webkit-user-select: none }
+#letters[hidden] { display: none }
+#letters span { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; font-size: 13px; line-height: 1; font-weight: 600 }
+#letters .none { opacity: .4 }
+#letters .now { background: #68b }
 #views button { background: none; box-shadow: none; padding: 0 12px 0 0 }
 #views button[aria-current=true] { text-decoration: underline; text-underline-offset: 6px }
 #search { flex: 1 1 200px; min-width: 0; min-height: 44px; padding: 0 12px; border: 0; border-radius: 0; background: #fff; color: #000; font: inherit; box-shadow: inset 1px 1px #000, inset -1px -1px #fff }
@@ -95,6 +105,8 @@ summary { min-height: 44px; margin-top: 20px; font-size: 18px; font-weight: 600;
 .gel #bar i::before { content: ""; position: absolute; inset: 1px 4px 50%; border-radius: 6px 6px 3px 3px; background: linear-gradient(#fffd, #fff3) }
 .gel #bar.writing i { background: linear-gradient(#e38a7a, #a52a17 55%, #dd6a55) }
 .gel #list:has(.row) { overflow: hidden; border: 1px solid #6b7690; border-radius: 14px; background: #fff; box-shadow: var(--paper) }
+.gel #letters span { border-radius: 10px }
+.gel #letters .now { background: var(--blue); color: #fff }
 .gel .row { border: 0; border-radius: 0; background: none; box-shadow: none; text-shadow: none }
 .gel .row:nth-child(even) { background: #e9eff9 }
 .gel .row:hover { background: #d5e1f5 }
@@ -139,7 +151,7 @@ summary { min-height: 44px; margin-top: 20px; font-size: 18px; font-weight: 600;
   <div class="head"><button id="up" hidden aria-label="Up one folder">‹</button><h2 id="folder">SD card</h2>
     <a class="button" id="download" href="/api/v1/disk" hidden>Download</a>
     <label class="button" id="add"><span>Add disks</span><input id="files" type="file" multiple accept=".adf,.hfe,.dsk,.img,.ima,.st,.zip"></label></div>
-  <div id="list"></div>
+  <div id="shelf"><div id="list"></div><div id="letters" aria-hidden="true" hidden></div></div>
   <p id="kept" hidden></p>
 </main>
 <main id="gotek" hidden>
@@ -177,8 +189,9 @@ summary { min-height: 44px; margin-top: 20px; font-size: 18px; font-weight: 600;
 <script>
 const $ = id => document.getElementById(id)
 const api = '/api/v1/'
-let state, folder = '', entries = [], busy = false, noteTimer
-let view = 'card', complete = true   // or favorites, recent, search
+let state, folder = '', busy = false, noteTimer
+let view = 'card'             // or favorites, recent, search
+let game = '', all = false    // of the folder: only this one, and each of its files
 
 function note(text, stays) {
   clearTimeout(noteTimer)
@@ -269,8 +282,8 @@ function show(s) {
   $('favorite').textContent = (d.favorite ? '★' : '☆') + ' Favorite'
   $('favorite').setAttribute('aria-pressed', d.favorite)
   if (s.kept) { if (JSON.stringify([before && before.drive, before && before.kept]) !== JSON.stringify([d, s.kept])) showKept() }
-  else if (!before || before.card !== s.card) open(s.card === 'ready' ? folder : '')
-  else if (JSON.stringify(before.drive) !== JSON.stringify(d)) view === 'favorites' || view === 'recent' ? act(() => open(folder)) : draw()
+  else if (!before || before.card !== s.card) open(s.card === 'ready' ? folder : '', game, all)
+  else if (JSON.stringify(before.drive) !== JSON.stringify(d)) view === 'favorites' || view === 'recent' ? act(() => open(folder)) : refresh()
 }
 
 // The page comes in the right one, but somebody may change it on the touch screen
@@ -327,56 +340,177 @@ async function replace(f) {
   note(`${plain(f.name)} is in the drive.`)
 }
 
-function draw() {
-  $('folder').textContent = view === 'favorites' ? 'Favorites' : view === 'recent' ? 'Recent disks' : view === 'search' ? 'Search' : folder ? folder.slice(folder.lastIndexOf('/') + 1) : 'SD card'
-  $('up').hidden = !folder || view !== 'card'
-  $('add').hidden = view !== 'card'
+// The list. Only what is in sight is asked for, as there may be thousands
+const PART = 100
+let shown = {}                // what the list on the page is about
+const spots = {}              // where the user was in each folder
+const source = () => view === 'card' ? 'folder?path=' + encodeURIComponent(folder) + (game ? '&game=' + encodeURIComponent(game) : '') + (all ? '&all=1' : '') :
+  view === 'search' ? 'search?words=' + encodeURIComponent($('search').value.trim()) : view + '?'
+const place = () => [view, folder, game, all].join('\n')
+const ask = async (what, part, top) => (await call(`${what}&from=${part * PART}&count=${PART}` + (top ? '&top=' + encodeURIComponent(top) : ''))).json()
+
+function heading(complete) {
+  const name = view === 'favorites' ? 'Favorites' : view === 'recent' ? 'Recent disks' : view === 'search' ? 'Search' : game || (folder ? folder.slice(folder.lastIndexOf('/') + 1) : 'SD card')
+  $('folder').textContent = complete || view === 'search' ? name : `Reading ${name}…`
+  $('up').hidden = !folder && !game || view !== 'card'
+  $('add').hidden = view !== 'card' || !!game
   for (const v of ['card', 'favorites', 'recent']) $('view-' + v).setAttribute('aria-current', v === view)
-  const list = $('list')
-  list.textContent = ''
-  if (state.card !== 'ready') {
-    list.textContent = state.card === 'missing' ? 'No SD card.' : 'This SD card cannot be read. It must be formatted as FAT32.'
-    return
-  }
-  if (!entries.length) list.textContent = view === 'favorites' ? 'Insert a disk and click its star.' : view === 'recent' ? 'Nothing was in the drive yet.' :
-    view === 'search' ? (complete ? 'Nothing found.' : 'Searching…') : 'No disks here.'
-  const d = state.drive
-  for (const e of entries) {
-    const from = view === 'card' ? folder : e.from || ''
-    list.append(row(e, from, !e.folder && d.from_card && d.path === from + '/' + e.name))
-  }
 }
-function row(e, from, here) {
-  const path = from + '/' + e.name
+function empty(text) {
+  shown = {}
+  $('letters').hidden = true
+  $('list').textContent = text
+}
+// first: the answer to its first part, or to the one in sight
+function build(what, r, number) {
+  const list = $('list')
+  watcher.disconnect()
+  shown = {what, key: place(), total: r.total, complete: r.complete, letters: r.letters, parts: []}
+  list.textContent = ''
+  for (let i = 0; i * PART < r.total; i++) {
+    const div = document.createElement('div')
+    div.className = 'part'
+    div.style.setProperty('--rows', Math.min(PART, r.total - i * PART))
+    list.append(div)
+    shown.parts.push({div, number: i})
+    watcher.observe(div)
+  }
+  if (shown.parts[number]) fill(shown.parts[number], r.entries)
+  $('letters').hidden = !r.letters.length
+  $('letters').replaceChildren(...r.letters.slice(0, 27).map((l, i) => Object.assign(document.createElement('span'),
+    {textContent: i ? String.fromCharCode(64 + i) : '#', className: !i || l < r.letters[i + 1] ? '' : 'none'})))
+  letterInSight()
+}
+function fill(part, entries) {
+  part.loaded = true
+  part.div.replaceChildren(...entries.map(row))
+}
+async function load(part) {
+  if (part.loading) return
+  const of = shown
+  part.loading = true
+  try {
+    const r = await ask(of.what, part.number)
+    if (of !== shown) return
+    // It has more by now
+    if (r.total !== of.total) return renew(of.what)
+    fill(part, r.entries)
+    if (of.target && Math.floor(of.target / PART) === part.number) goTo(of.target)
+  } catch { setTimeout(() => of === shown && part.seen && !part.loaded && load(part), 2000) }
+  finally { part.loading = false }
+}
+const watcher = new IntersectionObserver(seen => {
+  for (const s of seen) {
+    const part = shown.parts && shown.parts.find(p => p.div === s.target)
+    if (!part) continue
+    part.seen = s.isIntersecting
+    if (part.seen && !part.loaded) load(part)
+  }
+}, {rootMargin: '600px'})
+// While more rows come in, the one on top stays there. False: nothing is missing
+async function renew(what) {
+  const was = shown, line = innerHeight / 3, all = [...document.querySelectorAll('.part .row')]
+  // Unless it jumps to a letter
+  const row = !was.letter && scrollY && all.find(r => r.getBoundingClientRect().bottom > 0), y = row && row.getBoundingClientRect().top
+  const r = await ask(what, 0, row && y < line ? row.dataset.game : '')
+  if (what !== source() || view !== 'card' || was !== shown) return true
+  heading(r.complete)
+  if (!r.total) { if (r.complete) empty('No disks here.') }
+  else if (r.total !== shown.total) {
+    const before = scrollY
+    build(what, r, r.from / PART)
+    if (was.letter) { shown.letter = was.letter; goTo(r.letters[was.letter]) }
+    else if (r.top) { const now = shown.parts[r.from / PART].div.children[r.top % PART]; scrollTo(0, scrollY + now.getBoundingClientRect().top - y) }
+    else scrollTo(0, before)
+  }
+  return !r.complete
+}
+// Something has changed, for example the disk in the drive
+function refresh() {
+  for (const p of shown.parts || []) { p.loaded = false; if (p.seen) load(p) }
+}
+function goTo(number) {
+  const part = shown.parts[Math.floor(number / PART)]
+  if (!part) return
+  const row = part.loaded && part.div.children[number % PART]
+  shown.target = part.loaded ? 0 : number
+  if (!part.loaded) load(part)
+  scrollTo(0, scrollY + (row || part.div).getBoundingClientRect().top + (row ? 0 : number % PART * 52) - 8)
+}
+function letterInSight() {
+  if (!shown.letters || !shown.letters.length) return
+  // All of them fit into the window
+  $('letters').style.height = Math.max(300, innerHeight - 8 - Math.max(8, $('shelf').getBoundingClientRect().top)) + 'px'
+  const part = shown.parts.find(p => p.div.getBoundingClientRect().bottom > 9) || shown.parts[0], top = part.div.getBoundingClientRect().top
+  const rows = Math.min(PART, shown.total - part.number * PART)
+  const first = part.number * PART + Math.max(0, Math.round((8 - top) / part.div.offsetHeight * rows))
+  let now = 0
+  shown.letters.forEach((l, i) => { if (i && i < 27 && l <= first && l < shown.letters[i + 1]) now = i })
+  for (const [i, e] of [...$('letters').children].entries()) e.classList.toggle('now', i === now)
+}
+for (const event of ['scroll', 'resize']) addEventListener(event, letterInSight, {passive: true})
+// What the user does then counts more than the letter
+for (const event of ['wheel', 'touchmove', 'keydown']) addEventListener(event, e => { if (!$('letters').contains(e.target)) shown.letter = 0 }, {passive: true})
+function slide(e) {
+  const a = $('letters').getBoundingClientRect(), i = Math.max(0, Math.min(26, Math.floor((e.clientY - a.top) / a.height * 27)))
+  if (e.type === 'pointerdown') $('letters').setPointerCapture(e.pointerId)
+  else if (!e.buttons || i === shown.letter) return
+  shown.letter = i
+  goTo(shown.letters[i])
+}
+$('letters').onpointerdown = $('letters').onpointermove = slide
+
+function row(e) {
   const row = document.createElement('button'), icon = document.createElement('span'), name = document.createElement('span'), info = document.createElement('span')
-  row.className = here ? 'row here' : 'row'
-  icon.className = e.folder ? 'icon folder' : 'icon'
-  if (!e.folder) icon.style.setProperty('--c', color(e.name))
-  name.textContent = e.folder ? e.name : plain(e.name)
-  if (view !== 'card') name.append(Object.assign(document.createElement('small'), {textContent: from.slice(1).replaceAll('/', ' › ') || 'SD card'}))
-  info.textContent = e.folder ? '›' : here ? 'In drive' : e.size ? size(e.size) : ''
+  row.className = e.here ? 'row here' : 'row'
+  row.dataset.game = e.game || ''
+  icon.className = e.type === 'folder' ? 'icon folder' : 'icon'
+  if (e.type !== 'folder') icon.style.setProperty('--c', color((e.game || e.name) + '.adf'))
+  name.textContent = e.name
+  if (e.from !== undefined) name.append(Object.assign(document.createElement('small'), {textContent: e.from.slice(1).replaceAll('/', ' › ') || 'SD card'}))
+  info.textContent = e.type === 'folder' ? '›' : e.versions > 1 ? `${e.versions} ${e.type === 'files' ? 'files' : 'versions'} ›` : e.here ? 'In drive' :
+    e.disk !== undefined ? (e.disk === 'Save' ? 'Save' : 'Disk ' + e.disk) : e.disks ? e.disks + ' disks' : e.size > 2097152 ? size(e.size) : ''
   row.append(icon, name, info)
   row.onclick = () => act(async () => {
-    if (e.folder) { view = 'card'; $('search').value = ''; return open(path) }
-    if (here) return
-    $('title').textContent = plain(e.name)
+    if (e.type !== 'disk') { view = 'card'; $('search').value = ''; return open(e.path, e.game, e.type === 'files') }
+    if (e.here) return
+    $('title').textContent = e.game || e.name
     $('status').textContent = 'Inserting…'
-    show(await post('insert', {path}))
+    show(await post('insert', {path: e.path}))
   })
   return row
 }
-async function open(path) {
-  if (state.card !== 'ready') { folder = ''; entries = []; return draw() }
-  const words = $('search').value.trim(), what = view
-  const r = await (await call(what === 'card' ? 'folder?path=' + encodeURIComponent(path) : what === 'search' ? 'search?words=' + encodeURIComponent(words) : what)).json()
-  entries = r.entries
-  complete = r.complete
-  folder = path
-  draw()
-  // Something else may have been typed while we waited
-  if (what === 'search' && (!complete || words !== $('search').value.trim())) searchSoon(300)
+async function open(path, title = '', files = false) {
+  if (shown.what) spots[shown.key] = scrollY
+  folder = path, game = title, all = files
+  heading(true)
+  if (state.card !== 'ready') {
+    folder = game = ''
+    heading(true)
+    return empty(state.card === 'missing' ? 'No SD card.' : 'This SD card cannot be read. It must be formatted as FAT32.')
+  }
+  const what = source(), again = what === shown.what, r = await ask(what, 0)
+  heading(r.complete)
+  if (!r.total) empty(view === 'favorites' ? 'Insert a disk and click its star.' : view === 'recent' ? 'Nothing was in the drive yet.' :
+    !r.complete ? 'Reading…' : view === 'search' ? 'Nothing found.' : 'No disks here.')
+  else {
+    const y = scrollY
+    build(what, r, 0)
+    if (again) scrollTo(0, y)
+    else if (view === 'card' && spots[shown.key] !== undefined) scrollTo(0, spots[shown.key])
+    else if ($('list').getBoundingClientRect().top < 0) $('library').scrollIntoView()
+  }
+  // There is more to come, or something else was typed while we waited
+  if (view === 'search') { if (!r.complete || what !== source()) searchSoon(300) }
+  else if (!r.complete) setTimeout(readOn, 1000, what)
 }
-const look_at = v => act(() => { view = v; $('search').value = ''; return open(v === 'card' ? '' : folder) })
+// Until the whole folder is read
+async function readOn(what) {
+  if (what !== source() || view !== 'card') return
+  try { if (!await renew(what)) return } catch { }
+  setTimeout(readOn, 1000, what)
+}
+const look_at = v => act(() => { view = v; $('search').value = ''; return v === 'card' ? open('') : open(folder) })
 for (const v of ['card', 'favorites', 'recent']) $('view-' + v).onclick = () => look_at(v)
 let searchTimer
 function searchSoon(delay) {
@@ -391,7 +525,7 @@ function searchSoon(delay) {
 }
 $('search').oninput = () => searchSoon(250)
 
-$('up').onclick = () => act(() => open(folder.slice(0, folder.lastIndexOf('/'))))
+$('up').onclick = () => act(() => all ? open(folder, game) : game ? open(folder) : open(folder.slice(0, folder.lastIndexOf('/'))))
 $('favorite').onclick = () => act(async () => {
   const d = state.drive
   show(await post('favorite', {path: d.path, on: !d.favorite}))

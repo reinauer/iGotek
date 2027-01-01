@@ -21,7 +21,7 @@ file(WRITE ${miniz_SOURCE_DIR}/miniz_export.h "#define MINIZ_EXPORT\n")
 add_library(miniz_host STATIC ${miniz_SOURCE_DIR}/miniz.c ${miniz_SOURCE_DIR}/miniz_tdef.c ${miniz_SOURCE_DIR}/miniz_tinfl.c)
 target_include_directories(miniz_host SYSTEM PUBLIC ${miniz_SOURCE_DIR})
 
-add_executable(screens screens.cpp ${COMPONENTS}/screen/src/main_screen.cpp ${COMPONENTS}/core/src/library.cpp ${COMPONENTS}/core/src/protected_image.cpp
+add_executable(screens screens.cpp ${COMPONENTS}/screen/src/main_screen.cpp ${COMPONENTS}/core/src/library.cpp ${COMPONENTS}/core/src/listing.cpp ${COMPONENTS}/core/src/protected_image.cpp
     ${COMPONENTS}/core/src/disk_service.cpp ${COMPONENTS}/core/src/gotek_link.cpp ${COMPONENTS}/core/src/virtual_volume.cpp ${COMPONENTS}/core/src/zip.cpp
     ${COMPONENTS}/screen/src/settings_screen.cpp ${COMPONENTS}/screen/src/setup_screen.cpp ${COMPONENTS}/screen/src/disk_screen.cpp ${COMPONENTS}/screen/src/letters.c
     ${COMPONENTS}/screen/src/splash_image.c)
