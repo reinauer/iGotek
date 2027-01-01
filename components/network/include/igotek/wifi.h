@@ -24,6 +24,12 @@ struct WifiMemory {
 // makes sense if there is a screen to show it.
 void start_wifi(WifiMemory memory, const std::string &setup_password);
 NetworkState wifi_state();
+// While one of these exists, we do not look for a better access point, which takes a few seconds
+struct WifiInUse {
+    WifiInUse();
+    ~WifiInUse();
+    WifiInUse(const WifiInUse &) = delete;
+};
 // Changes the name of this device and with it its address, at once. Without a name it has
 // the usual one again. Returns what is wrong with the name, or null
 const char *rename_device(const std::string &name);

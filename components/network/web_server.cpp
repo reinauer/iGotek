@@ -117,6 +117,7 @@ Json body(httpd_req_t *r) {
 
 // Hands the whole body to a function, piece by piece
 bool receive(httpd_req_t *r, const std::function<bool(const uint8_t *, size_t)> &use) {
+    const WifiInUse in_use;
     std::vector<uint8_t> piece(kPiece);
     size_t left = r->content_len;
     int timeouts = 0;
@@ -409,6 +410,7 @@ esp_err_t get_disk(httpd_req_t *r) {
     if (!store) return fail(r, "404 Not Found", "There is no disk");
     httpd_resp_set_type(r, "application/octet-stream");
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+    const WifiInUse in_use;
     std::vector<uint8_t> piece(kPiece);
     for (uint32_t at = 0; at < store->size(); at += piece.size()) {
         const size_t n = std::min<size_t>(piece.size(), store->size() - at);

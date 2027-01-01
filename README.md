@@ -49,7 +49,9 @@ password.
 If you have more than one, give them names under Device on the page. One called
 "Amiga 4000" is then at `http://amiga-4000.local`.
 
-To choose another Wi-Fi, use Settings on the touch screen or Device on the page.
+To choose another Wi-Fi, use Settings on the touch screen or Device on the page. If
+your network has several access points, iGotek changes to a better one when the signal
+is weak.
 
 Both can look like AmigaOS, or as if they were made of gel. This is called Style, in
 the same two places.
