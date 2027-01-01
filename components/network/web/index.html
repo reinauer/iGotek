@@ -137,7 +137,7 @@ summary { min-height: 44px; margin-top: 20px; font-size: 18px; font-weight: 600;
     <input id="search" type="search" placeholder="Search the card" aria-label="Search the card" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
   <div class="head"><button id="up" hidden aria-label="Up one folder">‹</button><h2 id="folder">SD card</h2>
     <a class="button" id="download" href="/api/v1/disk" hidden>Download</a>
-    <label class="button" id="add"><span>Add disks</span><input id="files" type="file" multiple accept=".adf,.hfe,.dsk,.img,.ima,.st"></label></div>
+    <label class="button" id="add"><span>Add disks</span><input id="files" type="file" multiple accept=".adf,.hfe,.dsk,.img,.ima,.st,.zip"></label></div>
   <div id="list"></div>
   <p id="kept" hidden></p>
 </main>
@@ -298,8 +298,28 @@ function showKept() {
     'not saved': `iGotek cannot save ${name}, and tries again. Until then, everything on it is lost without power.`,
   }[k.problem] || 'iGotek keeps this disk without power, with all that the Amiga writes to it. Another one takes its place.'
 }
+// The first disk in a ZIP file, or nothing
+async function unzip(f) {
+  const all = new DataView(await f.arrayBuffer()), word = p => all.getUint16(p, true), long = p => all.getUint32(p, true)
+  let end = all.byteLength - 22
+  while (end >= 0 && long(end) !== 0x06054b50) end--
+  if (end < 0) return
+  for (let n = word(end + 10), p = long(end + 16); n--; p += 46 + word(p + 28) + word(p + 30) + word(p + 32)) {
+    const name = new TextDecoder().decode(new Uint8Array(all.buffer, p + 46, word(p + 28))).replace(/.*[/\\]/, '')
+    const method = word(p + 10), start = long(p + 42)
+    if (!/^[^.].*\.(adf|hfe|dsk|img|ima|st)$/i.test(name) || word(p + 8) & 1 || method && method !== 8) continue
+    const packed = new Blob([new Uint8Array(all.buffer, start + 30 + word(start + 26) + word(start + 28), long(p + 20))])
+    const disk = method ? await new Response(packed.stream().pipeThrough(new DecompressionStream('deflate-raw'))).blob() : packed
+    if (disk.size === long(p + 24)) return new File([disk], name)
+  }
+}
 async function replace(f) {
   const k = state.kept
+  if (/\.zip$/i.test(f.name)) {
+    const disk = await unzip(f).catch(() => {})
+    if (!disk) return note(`There is no disk in ${f.name} that can be unpacked.`)
+    f = disk
+  }
   if (f.size > k.room) return note(`${f.name} is too large. There is room for a normal disk with 880 KB, but not for HD.`)
   if (k.changed && !confirm(`The Amiga has written to “${plain(k.name)}”. This is lost if another disk takes its place. Go on?`)) return
   show(JSON.parse(await send('file?path=' + encodeURIComponent('/' + f.name), f, `Adding ${f.name}`)))
@@ -322,7 +342,7 @@ function draw() {
   const d = state.drive
   for (const e of entries) {
     const from = view === 'card' ? folder : e.from || ''
-    list.append(row(e, from, !e.folder && d.from_card && d.folder === from && d.disks[d.current] === e.name))
+    list.append(row(e, from, !e.folder && d.from_card && d.path === from + '/' + e.name))
   }
 }
 function row(e, from, here) {
@@ -373,7 +393,7 @@ $('search').oninput = () => searchSoon(250)
 $('up').onclick = () => act(() => open(folder.slice(0, folder.lastIndexOf('/'))))
 $('favorite').onclick = () => act(async () => {
   const d = state.drive
-  show(await post('favorite', {path: d.folder + '/' + d.disks[d.current], on: !d.favorite}))
+  show(await post('favorite', {path: d.path, on: !d.favorite}))
 })
 $('restore').onclick = () => act(async () => {
   const d = state.drive

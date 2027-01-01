@@ -328,6 +328,11 @@ uint32_t DiskService::sector_count() const {
     return volume_ ? volume_->sector_count() : 0;
 }
 
+bool DiskService::ready(uint32_t sector, size_t sectors) {
+    std::lock_guard lock(mutex_);
+    return !volume_ || volume_->ready(sector, sectors);
+}
+
 bool DiskService::read(uint32_t sector, uint8_t *data, size_t sectors) {
     std::lock_guard lock(mutex_);
     return volume_ && volume_->read(sector, data, sectors);

@@ -307,9 +307,8 @@ void MainScreen::tap(const Row &row) {
 }
 
 bool MainScreen::in_drive(const CardEntry &e) const {
-    const DriveState &d = view_.drive;
-    return !e.folder && view_.library.disk_from_card && d.current >= 0 && d.disks[d.current] == e.name &&
-           view_.library.drive_folder + "/" + e.name == view_.library.folder->path_of(e);
+    return !e.folder && view_.library.disk_from_card && view_.drive.current >= 0 &&
+           view_.library.drive_path == view_.library.folder->path_of(e);
 }
 
 void MainScreen::fill_row(Row &row) {
@@ -389,7 +388,7 @@ void MainScreen::show_folder(const LibraryView::Folder *previous) {
 
 void MainScreen::update(const View &v) {
     const auto old_folder = view_.library.folder;
-    const bool new_drive = view_.drive != v.drive || view_.library.drive_folder != v.library.drive_folder ||
+    const bool new_drive = view_.drive != v.drive || view_.library.drive_path != v.library.drive_path ||
                            view_.library.disk_from_card != v.library.disk_from_card;
     const bool new_cover = view_.cover != v.cover;
     const bool new_lists = view_.library.any_favorites != v.library.any_favorites || view_.library.any_recent != v.library.any_recent;

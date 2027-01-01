@@ -17,6 +17,7 @@ public:
 
     uint32_t size() const override { return image_->size(); }
     bool read_only() const override { return image_->read_only(); }
+    bool ready() override { return image_->ready(); }
     bool read(uint32_t offset, uint8_t *data, size_t length) override;
     bool write(uint32_t offset, const uint8_t *data, size_t length) override;
 

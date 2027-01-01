@@ -155,6 +155,7 @@ Json state_json() {
     add(drive, "current", (double)v.drive.current);
     add(drive, "from_card", v.library.disk_from_card);
     add(drive, "folder", v.library.drive_folder);
+    add(drive, "path", v.library.drive_path);
     add(drive, "inserting", v.library.inserting);
     add(drive, "waiting", v.library.waiting);
     add(drive, "ejecting", v.library.ejecting);
@@ -403,7 +404,11 @@ esp_err_t post_file(httpd_req_t *r) {
     std::vector<CardEntry> usable = {{path.substr(path.rfind('/') + 1), (uint32_t)r->content_len, false}};
     tidy(usable);
     if (usable.empty()) return fail(r, "415 Unsupported Media Type", "The Gotek cannot use this file");
-    if (web->kept) return replace_kept(r, usable[0].name);
+    if (web->kept) {
+        // The web page unpacks them itself
+        if (is_zip_name(usable[0].name)) return fail(r, "415 Unsupported Media Type", "This board cannot unpack ZIP files");
+        return replace_kept(r, usable[0].name);
+    }
     std::unique_ptr<NewFile> file;
     bool exists = false;
     web->run([&] {

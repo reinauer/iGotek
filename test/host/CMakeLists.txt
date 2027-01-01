@@ -32,7 +32,7 @@ target_include_directories(miniz_host SYSTEM PUBLIC ${miniz_SOURCE_DIR})
 set(CORE ../../components/core)
 add_library(core STATIC ${CORE}/src/amiga_disk.cpp ${CORE}/src/cover_names.cpp ${CORE}/src/disk_service.cpp
     ${CORE}/src/gotek_link.cpp ${CORE}/src/host_name.cpp ${CORE}/src/kept_disk.cpp ${CORE}/src/library.cpp ${CORE}/src/picture.cpp ${CORE}/src/protected_image.cpp
-    ${CORE}/src/virtual_volume.cpp)
+    ${CORE}/src/virtual_volume.cpp ${CORE}/src/zip.cpp)
 target_include_directories(core PUBLIC ${CORE}/include)
 target_link_libraries(core PUBLIC miniz_host)
 target_compile_options(core PRIVATE -O1 -Wall -Wextra -Werror -fsanitize=address,undefined)

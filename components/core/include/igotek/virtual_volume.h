@@ -24,6 +24,8 @@ public:
     virtual ~ImageStore() = default;
     virtual uint32_t size() const = 0;
     virtual bool read_only() const { return false; }
+    // False: it can be read a little later
+    virtual bool ready() { return true; }
     virtual bool read(uint32_t offset, uint8_t *data, size_t length) = 0;
     virtual bool write(uint32_t offset, const uint8_t *data, size_t length) = 0;
 };
@@ -49,6 +51,7 @@ public:
         const std::vector<SmallFile> &small_files, uint32_t serial);
 
     uint32_t sector_count() const { return total_sectors_; }
+    bool ready(uint32_t sector, size_t sectors) const;
     bool read(uint32_t sector, uint8_t *data, size_t sectors);
     bool write(uint32_t sector, const uint8_t *data, size_t sectors);
 

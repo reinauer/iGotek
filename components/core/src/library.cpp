@@ -47,12 +47,7 @@ bool before(const std::string &a, const std::string &b) {
 bool usable(const CardEntry &e) {
     if (e.name.empty() || e.name[0] == '.') return false;
     if (e.folder) return !same(e.name, "System Volume Information");
-    const auto dot = e.name.rfind('.');
-    if (dot == std::string::npos || !e.size) return false;
-    const auto extension = std::string_view(e.name).substr(dot + 1);
-    for (const auto x : {"adf", "hfe", "dsk", "img", "ima", "st"})
-        if (same(extension, x)) return true;
-    return false;
+    return e.size && (is_disk_name(e.name) || is_zip_name(e.name));
 }
 
 std::string_view folder_of(std::string_view path) { return path.substr(0, path.rfind('/')); }
@@ -68,6 +63,22 @@ bool same_set(const std::string &a, const std::string &b) {
     if (folder_of(a) != folder_of(b)) return false;
     const DiskName x = parse_disk_name(entry_of(a).name), y = parse_disk_name(entry_of(b).name);
     return x.numbered() && y.numbered() && same(x.title, y.title) && x.version == y.version;
+}
+
+// How well "[cr ABC][t +2]" fits another one: what they have in common counts most
+int likeness(const std::string &a, const std::string &b) {
+    const auto tags = [](const std::string &s) {
+        std::vector<std::string> out;
+        for (size_t at = 0, end; at < s.size(); at = end) {
+            end = std::min(s.find_first_of("[(", at + 1), s.size());
+            out.push_back(s.substr(at, end - at));
+        }
+        return out;
+    };
+    const auto x = tags(a), y = tags(b);
+    int score = 0;
+    for (const auto &t : y) score += std::find(x.begin(), x.end(), t) != x.end() ? 100 : -1;
+    return score;
 }
 
 // Upper case is lower case, also for accented letters of Western Europe. The
@@ -111,16 +122,18 @@ DiskName parse_disk_name(const std::string &name) {
         while (end && std::string_view(" _-([,").find(s[end - 1]) != std::string_view::npos) end--;
         if (!end) continue;            // nothing but "Disk 1"
         const int n = std::stoi(s.substr(number, i - number));
+        size_t total = 0;              // where it is
         if (of) {
-            i += 2;
+            total = i += 2;
             while (i < s.size() && digit(s[i])) i++;
         } else if (i + 4 < s.size() && same(std::string_view(s).substr(i, 4), " of ")) {
             size_t j = i + 4;
             while (j < s.size() && digit(s[j])) j++;
-            if (j > i + 4) i = j;
+            if (j > i + 4) total = i + 4, i = j;
         }
+        const int all = total && i - total <= 3 ? std::stoi(s.substr(total, i - total)) : 0;
         while (i < s.size() && std::string_view(" _-)],").find(s[i]) != std::string_view::npos) i++;
-        return {s.substr(0, end), n, s.substr(i)};
+        return {s.substr(0, end), n, s.substr(i), all};
     }
     // "(01)" or "(Save)" at the end
     const size_t open = s.rfind(" (");
@@ -152,6 +165,7 @@ std::vector<CardEntry> find_set(const std::vector<CardEntry> &entries, const std
         }
         const DiskName d = parse_disk_name(e.name);
         if (!d.numbered() || !same(d.title, wanted.title)) continue;
+        if (d.total && wanted.total && d.total != wanted.total) continue;
         // There may be several versions of each disk. Take the one that was
         // asked for, and what fits it
         const auto twin = std::find(numbers.begin(), numbers.end(), d.number);
@@ -159,8 +173,8 @@ std::vector<CardEntry> find_set(const std::vector<CardEntry> &entries, const std
             numbers.push_back(d.number);
             set.push_back(e);
         } else if (auto &chosen = set[twin - numbers.begin()];
-                   e.name == name || (chosen.name != name && d.version == wanted.version &&
-                                      parse_disk_name(chosen.name).version != wanted.version)) {
+                   e.name == name || (chosen.name != name && likeness(wanted.version, d.version) >
+                                      likeness(wanted.version, parse_disk_name(chosen.name).version))) {
             chosen = e;
         }
     }
@@ -260,6 +274,21 @@ void Library::put_in(const std::string &path, bool ejected) {
     bool found = false;
     for (const auto &e : find_set(entries, name)) {
         const std::string file = folder + "/" + e.name;
+        if (is_zip_name(e.name)) {
+            const auto zip = open_zip(file);
+            // The others of the set follow later
+            const bool ok = zip && (e.name != name || finish_unpacking(*zip));
+            if (e.name == name) {
+                if (!ok) return clean_unpacked(), fail();
+                current = set.size();
+                found = true;
+            }
+            if (!ok) continue;
+            auto image = std::make_shared<ProtectedImage>(zip->image, false);
+            loaded.push_back({file, image, zip->changed, zip});
+            set.push_back({entry_of(zip->file).name, std::move(image), false});
+            continue;
+        }
         const auto store = card_.open(file);
         if (e.name == name) {
             if (!store) return fail();
@@ -277,7 +306,7 @@ void Library::put_in(const std::string &path, bool ejected) {
         // Perhaps another disk of the set is the trouble
         set = {set[current]};
         loaded = {loaded[current]};
-        if (!disks_.insert(set, 0, ejected)) return fail();
+        if (!disks_.insert(set, 0, ejected)) return clean_unpacked(), fail();
     }
     // It may just have written the last changes to the old one, which may be the same
     if (copy_original()) {
@@ -287,6 +316,7 @@ void Library::put_in(const std::string &path, bool ejected) {
     }
     set_ = std::move(set);
     loaded_ = std::move(loaded);
+    clean_unpacked();
     set_last_disk(path, ejected);
     if (ejected) {
         update([](LibraryView &v) { v.inserting.clear(); });
@@ -313,7 +343,8 @@ void Library::insert_from_set(int number) {
     const DriveState s = disks_.state();
     if (s.disks.size() != set_.size() || number >= (int)set_.size()) return;
     update([&](LibraryView &v) { v.inserting = s.disks[number]; });
-    const bool ok = disks_.insert(set_, number);
+    const auto zip = loaded_[number].zip;
+    const bool ok = (!zip || finish_unpacking(*zip)) && disks_.insert(set_, number);
     update([&](LibraryView &v) { v.inserting.clear(); if (!ok) v.error = s.disks[number]; });
     show_disk(true);
 }
@@ -324,6 +355,7 @@ void Library::take_out() {
     disks_.unplug();
     set_.clear();
     loaded_.clear();
+    clean_unpacked();
     show_empty();
 }
 
@@ -332,6 +364,7 @@ void Library::show_empty() {
     update([](LibraryView &v) {
         v.disk_from_card = v.backup_failed = v.changed = v.favorite = false;
         v.drive_folder.clear();
+        v.drive_path.clear();
     });
 }
 
@@ -353,7 +386,14 @@ void Library::eject(bool now) {
     set_last_disk(last_disk_, true);
 }
 
-void Library::prepare_restart() { take_out(); }
+void Library::prepare_restart() {
+    finish_copies();
+    disks_.unplug();
+    set_.clear();
+    loaded_.clear();
+    clean_unpacked(true);              // the disk is back sooner
+    show_empty();
+}
 
 bool Library::insert_other(const std::string &name, std::shared_ptr<ImageStore> store, bool ejected) {
     finish_copies();
@@ -361,6 +401,7 @@ bool Library::insert_other(const std::string &name, std::shared_ptr<ImageStore> 
     if (!ejected) set_last_disk(last_disk_, false);
     set_.clear();
     loaded_.clear();
+    clean_unpacked();
     show_empty();
     return true;
 }
@@ -409,8 +450,84 @@ bool Library::poll() {
         if (!view().disk_from_card)
             update([&](LibraryView &v) { v.disk_from_card = true; v.drive_folder = folder_of(path); });
     }
+    for (Loaded &l : loaded_)
+        if (l.zip) l.changed = l.zip->changed |= l.zip->image->written();
     show_disk(false);
-    return copy_original() || index_more();
+    return copy_original() || unpack_more() || index_more();
+}
+
+std::shared_ptr<Library::Unpacked> Library::open_zip(const std::string &path) {
+    for (const auto &u : unpacked_)
+        if (u->path == path && (u->image->waiting() || u->image->has_file())) return u;
+    const auto zip = card_.open(path);
+    const auto disk = zip ? find_zipped_disk(*zip) : std::nullopt;
+    if (!disk) return nullptr;
+    auto u = std::make_shared<Unpacked>();
+    u->path = path;
+    u->file = kUnpacked + without_extension(path) + disk->name.substr(disk->name.rfind('.'));
+    u->disk = *disk;
+    u->image = std::make_shared<UnpackedImage>(disk->size);
+    // Still there from the last time. It is complete, as it got its name last
+    if (card_.exists(u->file))
+        if (auto file = card_.open(u->file); file && file->size() == disk->size) u->image->set_file(std::move(file));
+    unpacked_.push_back(u);
+    return u;
+}
+
+void Library::unpack(Unpacked &u) {
+    if (unpacking_ != &u) {
+        unzipped_.reset();             // first, as it may be the same file
+        auto zip = card_.open(u.path);
+        unzipper_ = zip ? std::make_unique<Unzipper>(std::move(zip), u.disk) : nullptr;
+        unzipped_ = card_.create(u.file);
+        unpacking_ = &u;
+    }
+    const auto piece = unzipper_ ? unzipper_->next() : Unzipper::Piece{};
+    if (piece.size && unzipped_ && unzipped_->write(piece.data, piece.size)) return;
+    const bool ok = !piece.size && unzipped_ && unzipper_ && unzipper_->complete() && unzipped_->finish();
+    unzipped_.reset();
+    unzipper_.reset();
+    unpacking_ = nullptr;
+    u.checked = ok;
+    u.image->set_file(ok ? card_.open(u.file) : nullptr);
+}
+
+bool Library::finish_unpacking(Unpacked &u) {
+    while (u.image->waiting()) unpack(u);
+    return u.image->has_file();
+}
+
+void Library::check(Unpacked &u) {
+    std::vector<uint8_t> piece(std::min<size_t>(kCopySize, u.disk.size - u.check_at));
+    u.changed |= u.image->written() || !u.image->read(u.check_at, piece.data(), piece.size());
+    u.crc = add_crc(u.crc, piece.data(), piece.size());
+    u.check_at += piece.size();
+    if (!u.changed && u.check_at < u.disk.size) return;
+    u.changed |= u.crc != u.disk.crc;
+    u.checked = true;
+}
+
+bool Library::unpack_more() {
+    Unpacked *next = nullptr;
+    for (const auto &u : unpacked_)
+        if (u->image->waiting() && (!next || (u->image->wanted() && !next->image->wanted()))) next = u.get();
+    if (next) return unpack(*next), true;
+    for (const auto &u : unpacked_)
+        if (!u->checked && u->image->has_file()) return check(*u), true;
+    return false;
+}
+
+void Library::clean_unpacked(bool keep) {
+    std::erase_if(unpacked_, [&](const auto &u) {
+        if (std::any_of(loaded_.begin(), loaded_.end(), [&](const Loaded &l) { return l.zip == u; })) return false;
+        if (unpacking_ == u.get()) unzipped_.reset(), unzipper_.reset(), unpacking_ = nullptr;
+        const bool unpacked = u->image->has_file();
+        while (unpacked && !keep && !u->checked) check(*u);
+        const bool remove = unpacked && !keep && !u->changed && !u->image->written();
+        u->image->set_file(nullptr);   // closes it
+        if (remove) card_.remove(u->file);
+        return true;
+    });
 }
 
 bool Library::copy_original() {
@@ -438,7 +555,7 @@ void Library::show_disk(bool now) {
     shown_ = path;
     shown_changed_ = l && l->changed;
     const bool favorite = l && std::any_of(favorites_.begin(), favorites_.end(), [&](const auto &f) { return same_set(f, path); });
-    update([&](LibraryView &v) { v.changed = l && l->changed; v.favorite = favorite; });
+    update([&](LibraryView &v) { v.changed = l && l->changed; v.favorite = favorite; v.drive_path = path; });
 }
 
 bool Library::restore_original() {
@@ -450,6 +567,16 @@ bool Library::restore_original() {
     if (!disk.changed) return false;
     update([&](LibraryView &v) { v.inserting = s.disks[s.current]; v.error.clear(); });
     disks_.unplug();
+    if (disk.zip) {
+        // The ZIP file has the original
+        set_.clear();
+        loaded_.clear();
+        disk.zip->image->set_file(nullptr);
+        bool removed = card_.remove(disk.zip->file);
+        clean_unpacked();
+        insert(disk.path);
+        return removed;
+    }
     auto from = card_.open(original);
     bool ok = from && from->size() == disk.image->size() && !disk.image->read_only();
     // If this is interrupted, the copy is still there

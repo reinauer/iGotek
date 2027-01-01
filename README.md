@@ -65,6 +65,10 @@ iGotek shows the folders of the SD card as they are. One tap inserts a disk. All
 disks of a game are in the drive together if their names say so: `Lemmings (Disk 1
 of 2).adf` or `Lemmings (01).adf`. The arrows change between them.
 
+- **ZIP files** with a disk in them, as in the TOSEC collection, are inserted like
+  disks. iGotek unpacks them to `iGotek/Unpacked`, which takes about two seconds,
+  and removes the disk from there when another one goes in. If the Amiga has written
+  to it, it stays. The ZIP file never changes. Only the first disk in it is used.
 - **Search** finds disks and folders all over the card. Every word must be in the
   name or in the names of the folders around it.
 - **Favorites** and **recent disks** are on top of the card's folders. They are
@@ -76,7 +80,7 @@ of 2).adf` or `Lemmings (01).adf`. The arrows change between them.
 
 The Super Mini has no card, but keeps **one disk**, also without power. Add another
 on the web page, and it takes the place of the old one. There is room for 880 KB
-disks, but not for HD. iGotek saves what the Amiga writes a few seconds later, and a
+disks, but not for HD. ZIP files work here, too. iGotek saves what the Amiga writes a few seconds later, and a
 new disk in about ten seconds. Until then the page says to leave the power on.
 Download gets the disk back, with all changes. The board needs PSRAM for this, which
 some have not.

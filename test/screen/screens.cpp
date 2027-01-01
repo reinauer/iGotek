@@ -124,6 +124,7 @@ int main(int argc, char **argv) {
     v.drive = {{"Another World.adf"}, 0};
     v.library.disk_from_card = true;
     v.library.drive_folder = "/Folder 20/Games";
+    v.library.drive_path = "/Folder 20/Games/Another World.adf";
     screen.update(v);
     save(out + "/one_disk.ppm");
     const auto cover = [&](int w, int h) {
@@ -192,6 +193,7 @@ int main(int argc, char **argv) {
     found->entries = {{"Garçons", 0, true, "/Größe"}, {"Příliš žluťoučký Garçon (Disk 2 of 3).adf", 0, false, "/Größe/Ελ"}, {"Ça va, Łódź, Ñandú, Ærø.adf", 0, false, ""}};
     v.library.folder = found;
     v.library.drive_folder = "";
+    v.library.drive_path = "/Ça va, Łódź, Ñandú, Ærø.adf";
     v.library.disk_from_card = true;
     v.drive = {{"Ça va, Łódź, Ñandú, Ærø.adf"}, 0};
     screen.update(v);

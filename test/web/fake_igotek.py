@@ -9,7 +9,7 @@ F = lambda n: {'name': n, 'folder': True, 'size': 0}
 D = lambda n: {'name': n, 'folder': False, 'size': 901120}
 card = {'': [F('Games'), F('Tools'), D('Workbench 1.3.adf')], '/Tools': [],
         '/Games': [D('Another World.adf')] + [D(f'Monkey &lt;b&gt; Island 2 (Disk {i} of 3).adf') for i in (1, 2, 3)]}
-drive = {'disks': [], 'current': -1, 'from_card': False, 'folder': '', 'inserting': '', 'waiting': '', 'error': '', 'backup_failed': False, 'changed': False, 'favorite': False}
+drive = {'disks': [], 'current': -1, 'from_card': False, 'folder': '', 'path': '', 'inserting': '', 'waiting': '', 'error': '', 'backup_failed': False, 'changed': False, 'favorite': False}
 favorites, recent, searches = [], [], 0
 network = {'device': '', 'mode': 'connected', 'name': 'HomeNet', 'address': '192.168.1.50', 'host': 'igotek-7f3a', 'error': ''}
 joined = 0
@@ -143,7 +143,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif what == 'insert':
             folder, name = data['path'].rsplit('/', 1)
             names = [e['name'] for e in card[folder] if '(Disk' in e['name']] if '(Disk' in name else [name]
-            drive.update(disks=names, current=names.index(name), folder=folder, from_card=True)
+            drive.update(disks=names, current=names.index(name), folder=folder, path=data['path'], from_card=True)
             drive.update(changed='World' in name, favorite=data['path'] in favorites)
             if data['path'] in recent: recent.remove(data['path'])
             recent.insert(0, data['path'])
@@ -153,7 +153,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if data['path'] in favorites: favorites.remove(data['path'])
             if data['on']: favorites.append(data['path'])
             drive['favorite'] = data['on']
-        elif what == 'step' and drive['disks']: drive['current'] = (drive['current'] + data['by']) % len(drive['disks'])
+        elif what == 'step' and drive['disks']: drive['current'] = (drive['current'] + data['by']) % len(drive['disks']); drive['path'] = drive['folder'] + '/' + drive['disks'][drive['current']]
         elif what == 'gotek-settings':
             print(data, flush=True)
             if not data or not set(data) <= set(options): return self.out('The Gotek does not know these settings', 409)
@@ -169,7 +169,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             network.update(device=data['name'], host=host or 'igotek-7f3a')
         elif what == 'style': style = data['style']
         elif what == 'touch': print(data['touches'], flush=True)
-        elif what == 'eject': drive.update(disks=[], current=-1, from_card=False, folder='')
+        elif what == 'eject': drive.update(disks=[], current=-1, from_card=False, folder='', path='')
         elif what == 'network': joined, _ = time.time(), network.update(name=data['name'], error='')
         self.out(state())
 

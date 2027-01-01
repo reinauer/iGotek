@@ -4,6 +4,7 @@
 
 #include "igotek/disk_service.h"
 #include "igotek/protected_image.h"
+#include "igotek/zip.h"
 
 namespace igotek {
 
@@ -47,6 +48,7 @@ struct DiskName {
     std::string title;
     int number = kNone;
     std::string version = {};
+    int total = 0;                     // "of 2", or 0
     bool numbered() const { return number != kNone; }
 };
 DiskName parse_disk_name(const std::string &name);
@@ -74,6 +76,7 @@ struct LibraryView {
     std::shared_ptr<const Folder> folder;   // never null
     bool disk_from_card = false;
     std::string drive_folder;          // where on the card it is from
+    std::string drive_path;            // its file there. May be a ZIP file
     std::string inserting;             // name of the disk that is on its way
     // As soon as the Amiga has finished writing:
     std::string waiting;               // name of the disk that goes in
@@ -91,6 +94,9 @@ class Library {
 public:
     // Before a disk is changed for the first time, a copy goes here
     static constexpr char kFolder[] = "/iGotek", kOriginals[] = "/iGotek/Originals";
+    // Disks out of ZIP files. They go when another disk comes, unless the Amiga has
+    // written to them. The ZIP files are never changed
+    static constexpr char kUnpacked[] = "/iGotek/Unpacked";
     static constexpr char kFavorites[] = "/iGotek/Favorites.txt", kRecent[] = "/iGotek/Recent.txt";
     static constexpr size_t kMaxRecent = 20, kMaxFavorites = 500, kMaxFound = 200;
 
@@ -138,11 +144,28 @@ public:
     LibraryView view() const;
 
 private:
+    struct Unpacked {
+        std::string path, file;        // the ZIP file, and the disk out of it
+        ZippedDisk disk;
+        std::shared_ptr<UnpackedImage> image;
+        bool checked = false;          // whether it is still like in the ZIP file:
+        bool changed = false;
+        uint32_t check_at = 0, crc = 0;
+    };
     struct Loaded {
         std::string path;
         std::shared_ptr<ProtectedImage> image;
         bool changed;                  // there is a copy of the original
+        std::shared_ptr<Unpacked> zip = nullptr;
     };
+    std::shared_ptr<Unpacked> open_zip(const std::string &path);
+    void unpack(Unpacked &u);          // a piece
+    bool finish_unpacking(Unpacked &u);
+    void check(Unpacked &u);           // a piece
+    bool unpack_more();                // a piece; false if there is nothing to do
+    // Closes those that are not in the drive. Without keep, removes those that the
+    // ZIP file still has
+    void clean_unpacked(bool keep = false);
     void set_last_disk(const std::string &path, bool ejected);
     void put_in(const std::string &path, bool ejected);
     bool copy_original();              // a piece; false if there is nothing to do
@@ -166,6 +189,10 @@ private:
     std::vector<VirtualVolume::ImageFile> set_;
     std::vector<Loaded> loaded_;       // the disks of the set
     std::unique_ptr<NewFile> copy_;    // the original that is being copied
+    std::vector<std::shared_ptr<Unpacked>> unpacked_;
+    const Unpacked *unpacking_ = nullptr;
+    std::unique_ptr<Unzipper> unzipper_;
+    std::unique_ptr<NewFile> unzipped_;
     std::string waiting_path_;         // of the disk that goes in after writing, or
     int waiting_number_ = -1;          // its number in the set
     std::string spare_name_;

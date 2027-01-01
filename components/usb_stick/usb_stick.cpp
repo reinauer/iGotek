@@ -183,6 +183,10 @@ void tud_msc_capacity_cb(uint8_t, uint32_t *count, uint16_t *size) {
 int32_t tud_msc_read10_cb(uint8_t, uint32_t sector, uint32_t offset, void *data, uint32_t length) {
     constexpr uint32_t kSize = igotek::VirtualVolume::kSectorSize;
     if (offset % kSize || length % kSize) return -1;
+    if (!service->ready(sector + offset / kSize, length / kSize)) {
+        vTaskDelay(1);
+        return TUD_MSC_RET_BUSY;
+    }
     return service->read(sector + offset / kSize, (uint8_t *)data, length / kSize) ? length : -1;
 }
 

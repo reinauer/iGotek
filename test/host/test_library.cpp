@@ -7,6 +7,7 @@
 #include <thread>
 
 #include "igotek/library.h"
+#include "miniz.h"
 
 using namespace igotek;
 
@@ -134,6 +135,26 @@ static void test_order_and_sets() {
     std::vector<CardEntry> many;
     for (int i = 1; i <= 40; i++) many.push_back(file("Fish Disk " + std::to_string(i) + ".adf"));
     CHECK(names(find_set(many, "Fish Disk 33.adf")) == "Fish Disk 33.adf|");
+}
+
+// As TOSEC has them: many versions of the same game
+static void test_versions() {
+    const std::vector<CardEntry> all = {
+        file("B (M4)(Disk 1 of 3)[cr CPY][t +32 LGD].zip"), file("B (M4)(Disk 1 of 3)[cr FLT][f A3000 FLT][t +1 FLT].zip"),
+        file("B (M4)(Disk 1 of 3)[cr FLT][t +1 FLT].zip"), file("B (M4)(Disk 1 of 4)(Intro)[cr SR][!].zip"),
+        file("B (M4)(Disk 2 of 3)[cr CPY].zip"), file("B (M4)(Disk 2 of 3)[cr FLT][f A3000 FLT][t +1 FLT][bootable].zip"),
+        file("B (M4)(Disk 2 of 3)[cr FLT][t +1 FLT][bootable].zip"), file("B (M4)(Disk 2 of 4)(1)[cr SR].zip"),
+        file("B (M4)(Disk 3 of 3)[cr CPY].zip"), file("B (M4)(Disk 3 of 3)[cr FLT].zip"), file("B (M4)(Disk 3 of 4)(2)[cr SR].zip"),
+        file("B (M4)(Disk 4 of 4)(3)[cr SR].zip"), file("C (Disk 1 of 2)[a].adf"), file("C (Disk 2 of 2).adf"), file("C (Disk 2 of 2)[b].adf"),
+        file("D (Disk 1).adf"), file("D (Disk 2 of 2).adf")};
+    const auto set = [&](int i) { return names(find_set(all, all[i].name)); };
+    const auto want = [&](std::vector<int> numbers) { std::vector<CardEntry> e; for (int i : numbers) e.push_back(all[i]); return names(e); };
+    CHECK(set(0) == want({0, 4, 8}));
+    CHECK(set(1) == want({1, 5, 9}));
+    CHECK(set(2) == want({2, 6, 9}));
+    CHECK(set(3) == want({3, 7, 10, 11}) && set(11) == want({3, 7, 10, 11}));
+    CHECK(set(12) == want({12, 13}));   // rather the good one than another bad one
+    CHECK(set(15) == want({15, 16}));
 }
 
 static void test_library() {
@@ -678,7 +699,170 @@ static void test_lists_and_search() {
     CHECK(!lib.view().any_favorites && !lib.view().any_recent);
 }
 
+// A ZIP file with one file in it, after a text file
+static std::shared_ptr<Bytes> make_zip(const std::string &name, const Bytes &data, bool store = false) {
+    Bytes zip, directory;
+    const auto add = [](Bytes &b, uint32_t v, int bytes) { for (; bytes--; v >>= 8) b.push_back(v); };
+    const auto pack = [&](const std::string &name, const Bytes &data, bool store) {
+        Bytes packed = data;
+        if (!store) {
+            size_t n = 0;
+            void *p = tdefl_compress_mem_to_heap(data.data(), data.size(), &n, 128);
+            packed.assign((uint8_t *)p, (uint8_t *)p + n);
+            std::free(p);
+        }
+        const uint32_t at = zip.size();
+        const auto common = [&](Bytes &b) {
+            add(b, 20, 2), add(b, 0, 2), add(b, store ? 0 : 8, 2), add(b, 0, 4), add(b, add_crc(0, data.data(), data.size()), 4);
+            add(b, packed.size(), 4), add(b, data.size(), 4), add(b, name.size(), 2), add(b, 0, 2);
+        };
+        add(zip, 0x04034b50, 4), common(zip);
+        zip.insert(zip.end(), name.begin(), name.end());
+        zip.insert(zip.end(), packed.begin(), packed.end());
+        add(directory, 0x02014b50, 4), add(directory, 20, 2), common(directory);
+        add(directory, 0, 2), add(directory, 0, 2), add(directory, 0, 2), add(directory, 0, 4), add(directory, at, 4);
+        directory.insert(directory.end(), name.begin(), name.end());
+    };
+    pack("ReadMe.txt", Bytes(5000, 'x'), false);
+    pack(name, data, store);
+    const uint32_t at = zip.size();
+    zip.insert(zip.end(), directory.begin(), directory.end());
+    add(zip, 0x06054b50, 4), add(zip, 0, 4), add(zip, 2, 2), add(zip, 2, 2), add(zip, directory.size(), 4), add(zip, at, 4);
+    add(zip, 7, 2);
+    for (const char c : std::string("comment")) zip.push_back(c);
+    return std::make_shared<Bytes>(zip);
+}
+
+static Bytes some_disk(unsigned seed) {
+    Bytes b(901120);
+    for (size_t i = 0; i < b.size(); i++) b[i] = i / 7 * seed >> (i % 3000 < 1500 ? 2 : 11);
+    return b;
+}
+
+static void test_zip() {
+    const Bytes one = some_disk(77777), two = some_disk(99991), three = some_disk(12347);
+    FakeCard card;
+    card.state = Card::State::kReady;
+    card.folders["/"] = {{"T", 0, true}};
+    auto &files = card.files;
+    files["/T/X (Disk 1 of 3).zip"] = make_zip("dir/X1.adf", one);
+    files["/T/X (Disk 2 of 3).zip"] = make_zip("X2.ADF", two);
+    files["/T/X (Disk 3 of 3).zip"] = make_zip("X3.adf", three, true);
+    files["/T/Text.zip"] = make_zip("a.txt", one);
+    files["/T/Short.zip"] = std::make_shared<Bytes>(files["/T/X (Disk 1 of 3).zip"]->begin(), files["/T/X (Disk 1 of 3).zip"]->end() - 9000);
+    files["/T/Broken.zip"] = std::make_shared<Bytes>(*files["/T/X (Disk 1 of 3).zip"]);
+    (*files["/T/Broken.zip"])[files["/T/Broken.zip"]->size() / 2] ^= 0x10;
+    files["/T/Junk.zip"] = std::make_shared<Bytes>(3000, 'P');
+    files["/T/Tiny.zip"] = std::make_shared<Bytes>(5, 'P');
+    files["/T/Plain.adf"] = std::make_shared<Bytes>(two);
+    const auto originals = files;
+    for (const auto &[path, data] : files) card.folders["/T"].push_back({path.substr(3), (uint32_t)data->size(), false});
+    const std::string kU = "/iGotek/Unpacked/T/X (Disk ";
+    const auto unpacked = [&] { int n = 0; for (const auto &f : files) n += f.first.starts_with("/iGotek/Unpacked"); return n; };
+    const auto path = [](int n) { return "/T/X (Disk " + std::to_string(n) + " of 3).zip"; };
+
+    Link link;
+    DiskService disks(link);
+    Library lib(card, disks);
+    std::string saved;
+    const auto save = [&](const std::string &p, bool) { saved = p; };
+    lib.remember("", false, save);
+    lib.check_card();
+    lib.open_folder("/T");
+    CHECK(lib.view().folder->entries.size() == 9);
+    // What the Gotek sees: where the disks begin on the stick
+    const auto find = [&](const Bytes &disk) {
+        Bytes piece(4096);
+        for (size_t s = 0; s + 8 <= disks.sector_count(); s++)
+            if (disks.ready(s, 8) && disks.read(s, piece.data(), 8) && std::equal(piece.begin(), piece.end(), disk.begin())) return s;
+        return (size_t)0;
+    };
+
+    lib.insert(path(1));
+    LibraryView v = lib.view();
+    CHECK(v.error.empty() && v.drive_path == path(1) && v.drive_folder == "/T" && !v.changed && saved == path(1));
+    CHECK(disks.state().disks == std::vector<std::string>({"X (Disk 1 of 3).adf", "X (Disk 2 of 3).ADF", "X (Disk 3 of 3).adf"}));
+    CHECK(unpacked() == 1 && *files[kU + "1 of 3).adf"] == one);
+    // The Gotek wants the last one: this one is next
+    const size_t first = find(one);
+    CHECK(first && !disks.ready(first + 2 * (901120 / 512), 8));
+    for (int i = 0; i < 400 && unpacked() < 2; i++) lib.poll();
+    CHECK(files.count(kU + "3 of 3).adf") && !files.count(kU + "2 of 3).ADF"));
+    while (lib.poll()) {}
+    CHECK(unpacked() == 3 && *files[kU + "2 of 3).ADF"] == two && *files[kU + "3 of 3).adf"] == three && find(two) && find(three));
+    lib.step(1);
+    CHECK(disks.state().current == 1 && !lib.view().changed);
+    while (lib.poll()) {}
+    CHECK(lib.view().drive_path == path(2) && saved == path(2));
+
+    // The Amiga writes to the second one: it stays, the others go
+    const Bytes written(1024, 0xa5);
+    CHECK(disks.write(find(two) + 100, written.data(), 2));
+    while (lib.poll()) {}
+    CHECK(lib.view().changed);
+    lib.insert("/T/Plain.adf");
+    lib.insert("/T/Plain.adf");        // does not wait
+    CHECK(lib.view().drive_path == "/T/Plain.adf" && unpacked() == 1 && files.count(kU + "2 of 3).ADF"));
+    Bytes changed = two;
+    std::copy(written.begin(), written.end(), changed.begin() + 100 * 512);
+    CHECK(*files[kU + "2 of 3).ADF"] == changed);
+
+    // These do not go in, and leave nothing behind
+    for (const char *bad : {"Text", "Short", "Broken", "Junk", "Tiny"}) {
+        lib.insert(std::string("/T/") + bad + ".zip");
+        v = lib.view();
+        CHECK(v.error == std::string(bad) + ".zip" && v.drive_path == "/T/Plain.adf" && v.inserting.empty() && unpacked() == 1);
+    }
+    card.space = 500000;
+    lib.insert(path(1));
+    CHECK(!lib.view().error.empty() && unpacked() == 1);
+    card.space = 100 << 20;
+
+    // After a restart the change is still there, and noticed
+    lib.insert(path(2));
+    lib.prepare_restart();
+    CHECK(unpacked() == 2 || unpacked() == 1);
+    for (const bool pulled : {false, true}) {
+        Link link;
+        DiskService disks(link);
+        Library lib(card, disks);
+        lib.remember(path(2), false, save);
+        lib.check_card();
+        CHECK(disks.state().current == 1);
+        while (lib.poll()) {}
+        CHECK(lib.view().changed && unpacked() == 3 && *files[kU + "2 of 3).ADF"] == changed);
+        if (pulled) {
+            card.state = Card::State::kMissing;
+            lib.check_card();
+            CHECK(disks.state().current < 0);
+            card.state = Card::State::kReady;
+            lib.check_card();
+            while (lib.poll()) {}
+            CHECK(lib.view().changed && disks.state().current == 1);
+            // The ZIP file has the original
+            CHECK(lib.restore_original());
+            while (lib.poll()) {}
+            CHECK(!lib.view().changed && disks.state().current == 1 && *files[kU + "2 of 3).ADF"] == two);
+            // Out with a Gotek that does not know our requests, and in again
+            lib.eject();
+            CHECK(unpacked() == 0 && disks.state().current < 0);
+            lib.insert(path(3));
+            CHECK(disks.state().current == 2 && unpacked() == 1);
+            lib.insert(path(1));       // while the others are still to come
+            while (lib.poll()) {}
+            CHECK(disks.state().current == 0 && unpacked() == 3);
+            lib.insert("/T/Plain.adf");
+            CHECK(unpacked() == 0);
+        } else {
+            lib.prepare_restart();
+        }
+    }
+    for (const auto &[path, data] : originals) CHECK(files.count(path) && *files[path] == *data);
+}
+
 int main() {
+    test_zip();
+    test_versions();
     test_protected_image();
     test_backup_and_memory();
     test_names();

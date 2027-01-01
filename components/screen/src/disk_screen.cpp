@@ -39,7 +39,7 @@ DiskScreen::DiskScreen(lv_obj_t *page, DiskCalls calls) : calls_(std::move(calls
 void DiskScreen::update(const View &v) {
     const DriveState &d = v.drive;
     const LibraryView &l = v.library;
-    const std::string path = d.current >= 0 && l.disk_from_card ? l.drive_folder + "/" + d.disks[d.current] : "";
+    const std::string path = d.current >= 0 && l.disk_from_card ? l.drive_path : "";
     if (path != path_ || !l.changed || (asked_ && lv_tick_elaps(asked_) > 5000)) asked_ = 0;
     path_ = path;
     favorite_ = l.favorite;

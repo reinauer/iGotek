@@ -102,6 +102,8 @@ public:
 
     // For the USB driver
     uint32_t sector_count() const;    // 0: no stick
+    // False: the Gotek has to ask again
+    bool ready(uint32_t sector, size_t sectors);
     bool read(uint32_t sector, uint8_t *data, size_t sectors);
     bool write(uint32_t sector, const uint8_t *data, size_t sectors);
 

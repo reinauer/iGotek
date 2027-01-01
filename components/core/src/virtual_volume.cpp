@@ -246,6 +246,14 @@ const VirtualVolume::Extent *VirtualVolume::extent_of(uint32_t cluster) const {
 
 uint16_t VirtualVolume::fat_entry(uint32_t cluster) const { return get16(fat_ + cluster * 2); }
 
+bool VirtualVolume::ready(uint32_t sector, size_t sectors) const {
+    for (const Extent &x : extents_) {
+        const uint32_t start = data_start_ + (x.first_cluster - 2) * kSectorsPerCluster;
+        if (sector < start + x.clusters * kSectorsPerCluster && sector + sectors > start && !x.store->ready()) return false;
+    }
+    return true;
+}
+
 bool VirtualVolume::read(uint32_t sector, uint8_t *data, size_t sectors) {
     if (sector > total_sectors_ || sectors > total_sectors_ - sector) return false;
     while (sectors) {
