@@ -1,11 +1,15 @@
 #include "igotek/sd_card.h"
 
+#include "read_ahead.h"
+
 #include "driver/sdmmc_host.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_vfs_fat.h"
 #include "ff.h"
 #include "sdmmc_cmd.h"
 // Needs the ones above
+#include "diskio_impl.h"
 #include "diskio_sdmmc.h"
 
 namespace igotek {
@@ -15,116 +19,47 @@ constexpr char kFolder[] = "/sd";
 constexpr int kMaxOpenFiles = 2;       // through the C library, which we do not use
 
 sdmmc_card_t *card;
-bool gone;
-unsigned generation;                   // counts the cards
-std::string drive;                     // how FatFs calls it, "0:"
 
-// Whole sectors go straight to the card. As the size of a file never changes,
-// nothing is lost if the power goes before the file is closed.
-class ImageOnCard : public ImageStore {
-public:
-    ~ImageOnCard() override {
-        if (open_) f_close(&file_);
-    }
-    bool open(const std::string &path) {
-        FRESULT result = f_open(&file_, path.c_str(), FA_READ | FA_WRITE);
-        if (result == FR_DENIED) {
-            read_only_ = true;
-            result = f_open(&file_, path.c_str(), FA_READ);
-        }
-        return open_ = result == FR_OK;
-    }
-    uint32_t size() const override { return f_size(&file_); }
-    bool read_only() const override { return read_only_; }
-    bool read(uint32_t at, uint8_t *data, size_t length) override {
-        UINT done;
-        return f_lseek(&file_, at) == FR_OK && f_read(&file_, data, length, &done) == FR_OK && done == length;
-    }
-    bool write(uint32_t at, const uint8_t *data, size_t length) override {
-        UINT done;
-        if (read_only_ || at + length > size()) return false;
-        return f_lseek(&file_, at) == FR_OK && f_write(&file_, data, length, &done) == FR_OK && done == length;
-    }
+// Takes the place of ESP-IDF's functions. FatFs lets in one task at a time
+uint8_t *buffer;
+std::unique_ptr<ReadAhead> ahead;
 
-private:
-    FIL file_ = {};
-    bool open_ = false, read_only_ = false;
-};
+DRESULT read_card(BYTE, BYTE *data, uint32_t sector, UINT count) {
+    return ahead->read(data, sector, count) ? RES_OK : RES_ERROR;
+}
 
-// Has another name until it is complete
-class FileOnCard : public NewFile {
-public:
-    explicit FileOnCard(const std::string &path) : path_(path), temporary_(path + ".tmp") {
-        for (size_t i = path.find('/') + 1; (i = path.find('/', i)) != std::string::npos; i++)
-            f_mkdir(path.substr(0, i).c_str());
-        open_ = f_open(&file_, temporary_.c_str(), FA_WRITE | FA_CREATE_ALWAYS) == FR_OK;
-    }
-    ~FileOnCard() override {
-        if (!open_ || !same_card()) return;
-        f_close(&file_);
-        f_unlink(temporary_.c_str());
-    }
-    bool is_open() const { return open_; }
-    bool write(const uint8_t *data, size_t length) override {
-        UINT done;
-        return same_card() && f_write(&file_, data, length, &done) == FR_OK && done == length;
-    }
-    bool finish() override {
-        if (!same_card() || f_close(&file_) != FR_OK) return false;
-        open_ = false;
-        f_unlink(path_.c_str());
-        return f_rename(temporary_.c_str(), path_.c_str()) == FR_OK;
-    }
+DRESULT write_card(BYTE, const BYTE *data, uint32_t sector, UINT count) {
+    ahead->forget(sector, count);
+    return sdmmc_write_sectors(card, data, sector, count) == ESP_OK ? RES_OK : RES_ERROR;
+}
 
-private:
-    bool same_card() const { return card && !gone && generation_ == generation; }
+DRESULT control_card(BYTE, BYTE command, void *) { return command == CTRL_SYNC ? RES_OK : RES_PARERR; }
 
-    const std::string path_, temporary_;
-    const unsigned generation_ = generation;
-    FIL file_ = {};
-    bool open_ = false;
-};
-
-class FolderOnCard : public FolderReader {
-public:
-    explicit FolderOnCard(const std::string &path) { open_ = f_opendir(&folder_, path.c_str()) == FR_OK; }
-    ~FolderOnCard() override {
-        if (open_ && same_card()) f_closedir(&folder_);
-    }
-    bool is_open() const { return open_; }
-    bool next(CardEntry &e) override {
-        do {
-            failed_ = !same_card() || f_readdir(&folder_, &info_) != FR_OK;
-            if (failed_ || !info_.fname[0]) return false;
-        } while (info_.fattrib & (AM_HID | AM_SYS));
-        // Larger ones are of no use to the Gotek
-        e = {info_.fname, info_.fsize > UINT32_MAX ? 0 : (uint32_t)info_.fsize, (info_.fattrib & AM_DIR) != 0};
-        return true;
-    }
-    bool failed() const override { return failed_; }
-
-private:
-    bool same_card() const { return card && !gone && generation_ == generation; }
-
-    const unsigned generation_ = generation;
-    FF_DIR folder_ = {};
-    FILINFO info_ = {};
-    bool open_ = false, failed_ = false;
-};
+void read_ahead(BYTE number) {
+    buffer = (uint8_t *)heap_caps_malloc(ReadAhead::kSectors * ReadAhead::kSector, MALLOC_CAP_DMA | MALLOC_CAP_INTERNAL);
+    ahead = std::make_unique<ReadAhead>(buffer, card->csd.capacity, [](uint8_t *data, uint32_t sector, uint32_t count) {
+        return sdmmc_read_sectors(card, data, sector, count) == ESP_OK;
+    });
+    const auto ready = [](BYTE) -> DSTATUS { return 0; };
+    const ff_diskio_impl_t functions = {.init = ready, .status = ready, .read = read_card, .write = write_card, .ioctl = control_card};
+    ff_diskio_register(number, &functions);
+}
 
 }  // namespace
 
 Card::State SdCard::check() {
-    if (card && !gone) {
+    if (ready()) {
         if (sdmmc_get_status(card) == ESP_OK || sdmmc_get_status(card) == ESP_OK) return State::kReady;
         // Others may still have files open. They close them before the next call
-        gone = true;
+        volume_->gone = true;
         return State::kMissing;
     }
     if (card) {
         esp_vfs_fat_sdcard_unmount(kFolder, card);
         card = nullptr;
-        gone = false;
+        ahead.reset();
+        heap_caps_free(buffer);
+        buffer = nullptr;
     }
     // We come here every second as long as there is no card
     for (const char *tag : {"sdmmc_common", "sdmmc_sd", "sdmmc_init", "sdmmc_req", "vfs_fat_sdmmc", "sdmmc_periph"})
@@ -144,36 +79,10 @@ Card::State SdCard::check() {
         card = nullptr;
         return error == ESP_FAIL ? State::kUnreadable : State::kMissing;
     }
-    generation++;
-    drive = std::string(1, (char)('0' + ff_diskio_get_pdrv_card(card))) + ":";
+    const BYTE number = ff_diskio_get_pdrv_card(card);
+    read_ahead(number);
+    volume_ = std::make_shared<FatVolume>(FatVolume{std::string(1, (char)('0' + number)) + ":"});
     return State::kReady;
-}
-
-std::unique_ptr<FolderReader> SdCard::read_folder(const std::string &path) {
-    if (!card || gone) return nullptr;
-    auto folder = std::make_unique<FolderOnCard>(drive + path);
-    return folder->is_open() ? std::move(folder) : nullptr;
-}
-
-std::shared_ptr<ImageStore> SdCard::open(const std::string &path) {
-    if (!card || gone) return nullptr;
-    auto image = std::make_shared<ImageOnCard>();
-    return image->open(drive + path) ? image : nullptr;
-}
-
-bool SdCard::exists(const std::string &path) {
-    FILINFO info;
-    return card && !gone && f_stat((drive + path).c_str(), &info) == FR_OK;
-}
-
-std::unique_ptr<NewFile> SdCard::create(const std::string &path) {
-    if (!card || gone) return nullptr;
-    auto file = std::make_unique<FileOnCard>(drive + path);
-    return file->is_open() ? std::move(file) : nullptr;
-}
-
-bool SdCard::remove(const std::string &path) {
-    return card && !gone && f_unlink((drive + path).c_str()) == FR_OK;
 }
 
 }  // namespace igotek

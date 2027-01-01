@@ -37,6 +37,7 @@ struct FakeCard : Card {
     std::map<std::string, std::vector<CardEntry>> folders;
     std::set<std::string> broken;
     std::map<std::string, std::shared_ptr<Bytes>> files;   // those with content
+    std::map<std::string, uint32_t> places;                // it was asked for
     size_t space = 100 << 20;
     State check() override { return state; }
     struct Reader : FolderReader {
@@ -51,8 +52,9 @@ struct FakeCard : Card {
         r->entries = folders[path];
         return r;
     }
-    std::shared_ptr<ImageStore> open(const std::string &path) override {
+    std::shared_ptr<ImageStore> open(const std::string &path, uint32_t place = 0) override {
         if (broken.count(path)) return nullptr;
+        places[path] = place;
         auto s = std::make_shared<Store>();
         if (auto &f = files[path]) s->data = f;
         else f = s->data;
@@ -929,6 +931,7 @@ static void test_large_folder() {
         for (int d = 1; d <= 2; d++) t.push_back(file(n + std::to_string(d) + " of 2).adf"));
     }
     const auto all = [&](const Folder &f) { return names(f.files.entries(0, f.files.size())); };
+    for (size_t i = 0; i < t.size(); i++) t[i].place = 64 + i * 320;
     auto sorted = t;
     tidy(sorted);
     const std::string game = t[2001].name, title = game_title(game);
@@ -947,6 +950,9 @@ static void test_large_folder() {
         for (const auto &[path, data] : card.files)
             if (path.starts_with(Library::kLists)) { CHECK(list.empty()); list = path; }
         CHECK(!list.empty());
+        lib.insert("/T/" + game);
+        CHECK(card.places["/T/" + game] == t[2001].place && card.places["/T/" + t[2000].name] == t[2000].place);
+        card.places.clear();
     }
     const Bytes saved = *card.files[list];
     {
@@ -957,6 +963,7 @@ static void test_large_folder() {
         card.folders.erase("/T");
         lib.insert("/T/" + game);
         CHECK(lib.view().error.empty() && disks.state().disks.size() == 2 && disks.state().current == 1);
+        CHECK(card.places["/T/" + game] == hidden[2001].place && card.places["/T/" + hidden[2000].name] == hidden[2000].place);
         card.folders["/T"] = hidden;
         // Meanwhile somebody has changed the folder
         card.folders["/T"].push_back(file("Aaa.adf"));

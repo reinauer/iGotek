@@ -38,11 +38,41 @@ std::string owner(const DriveState &d, const LibraryView &l) {
     return l.disk_from_card && d.current >= 0 ? owner(l.drive_folder, d.disks[d.current]) : "";
 }
 
-File read_file(const std::string &path) {
+// The user's pictures in the folder of the last disk. FatFs would go through a large
+// folder from its start for each name we try, and nobody else gets to the card meanwhile
+struct Pictures {
+    std::string folder;
+    Listing files;
+    bool complete = false;
+} pictures;
+
+bool is_picture_name(const std::string &name) {
+    const std::string extension = fold(name.substr(std::min(name.rfind('.'), name.size())));
+    return extension == ".png" || extension == ".jpg" || extension == ".jpeg";
+}
+
+void find_pictures(const std::string &folder) {
+    if (pictures.complete && pictures.folder == folder) return;
+    pictures = {folder, {}, false};
+    std::unique_ptr<FolderReader> reader;
+    calls->run([&] { reader = calls->card.read_folder(folder.empty() ? "/" : folder); });
+    for (bool more = reader != nullptr; more;) {
+        calls->run([&] {
+            CardEntry e;
+            for (int i = 0; more && i < 32; i++) {
+                more = reader->next(e);
+                if (more && !e.folder && e.name[0] != '.' && is_picture_name(e.name)) more = pictures.files.add(e.name, e.size, false, e.place);
+            }
+            if (!more) pictures.complete = !reader->failed(), reader.reset();
+        });
+    }
+}
+
+File read_file(const std::string &path, uint32_t place = 0) {
     std::shared_ptr<ImageStore> file;
     File data;
     calls->run([&] {
-        if (calls->card.exists(path)) file = calls->card.open(path);
+        if (place || calls->card.exists(path)) file = calls->card.open(path, place);
         if (file && file->size() <= kMaxFile) data.resize(file->size());
     });
     bool ok = true;
@@ -115,9 +145,12 @@ std::shared_ptr<Cover> make_cover(File file) {
 
 // False if it may work later
 bool find(const std::string &folder, const std::string &disk, bool online, std::shared_ptr<Cover> &cover) {
+    find_pictures(folder);
     for (const std::string &name : {without_extension(disk), parse_disk_name(disk).title})
         for (const char *extension : {".png", ".jpg", ".jpeg"})
-            if ((cover = make_cover(read_file(folder + "/" + name + extension)))) return true;
+            for (size_t i = 0; i < pictures.files.size(); i++)
+                if (same_name(pictures.files.name(i), name + extension) &&
+                    (cover = make_cover(read_file(folder + "/" + pictures.files.name(i), pictures.files.place(i))))) return true;
 
     const std::string name = find_cover(names_start, disk);
     if (name.empty()) return true;
@@ -146,6 +179,7 @@ void covers_task(void *) {
         const bool online = v.network.mode == NetworkState::Mode::kConnected;
         const bool again = retry_at && online && (!was_online || esp_timer_get_time() > retry_at);
         was_online = online;
+        if (v.library.card != Card::State::kReady) pictures = {};
         if (now == done && !again) continue;
         done = now;
         retry_at = 0;

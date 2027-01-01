@@ -15,6 +15,7 @@ struct CardEntry {
     uint32_t size = 0;
     bool folder = false;
     std::string from = {};             // the folder it is in, for lists from all over the card
+    uint32_t place = 0;                // helps the card to find it in its folder. 0: not known
 };
 
 // "Lemmings (Disk 1 of 2)[a].adf" has the title "Lemmings", number 1 and the
@@ -53,7 +54,7 @@ std::vector<CardEntry> find_set(const std::vector<CardEntry> &entries, const std
 class Listing {
 public:
     static constexpr size_t kMaxBytes = 4 << 20;
-    bool add(std::string_view name, uint32_t size, bool folder);   // false: too many
+    bool add(std::string_view name, uint32_t size, bool folder, uint32_t place = 0);   // false: too many
     // Folders first, and "Disk 2" before "Disk 10"
     void sort();
     size_t size() const { return items_.size(); }
@@ -62,7 +63,8 @@ public:
     std::string_view title(size_t i) const { return title_at(at(i)); }   // of the game
     uint32_t file_size(size_t i) const;
     bool folder(size_t i) const { return at(i)[6]; }
-    CardEntry entry(size_t i) const { return {name(i), file_size(i), folder(i)}; }
+    uint32_t place(size_t i) const;
+    CardEntry entry(size_t i) const { return {name(i), file_size(i), folder(i), {}, place(i)}; }
     std::vector<CardEntry> entries(size_t from, size_t count) const;
     Listing part(size_t from, size_t count) const;
     size_t bytes() const { return blocks_.size() * kBlock + items_.capacity() * sizeof(items_[0]); }
@@ -71,8 +73,8 @@ public:
     bool before(size_t i, size_t k) const { return item_before(at(i), at(k)); }
 
 private:
-    // An item is its size, the length of its title, whether it is a folder, and the name
-    static constexpr size_t kBlock = 32768, kName = 7;
+    // An item is its size, the length of its title, whether it is a folder, its place, and the name
+    static constexpr size_t kBlock = 32768, kName = 11;
     static std::string_view title_at(const char *item);
     static bool item_before(const char *a, const char *b);
     const char *at(size_t i) const { return &blocks_[items_[i] / kBlock][items_[i] % kBlock]; }
@@ -85,7 +87,7 @@ private:
 struct Fingerprint {
     uint32_t count = 0;
     uint64_t sum = 0;
-    void add(std::string_view name, uint32_t size, bool folder);
+    void add(std::string_view name, uint32_t size, bool folder, uint32_t place = 0);
     bool operator==(const Fingerprint &) const = default;
 };
 

@@ -1,5 +1,5 @@
 if(CONFIG_IGOTEK_SD_CARD)
-    set(srcs sd_card.cpp)
+    set(srcs sd_card.cpp fat_files.cpp)
 endif()
 idf_component_register(
     SRCS ${srcs}

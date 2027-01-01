@@ -5,8 +5,8 @@ iGotek replaces the USB stick in a Gotek floppy emulator running
 screen or in the browser, and the Gotek has it a moment later. It is made with
 the Amiga in mind.
 
-The board with the touch screen inserts disks from its SD card (FAT32). The other
-one has a single disk that you send to it.
+The board with the touch screen inserts disks from its SD card (FAT32 or exFAT). The
+other one has a single disk that you send to it.
 
 <p>
 <img src="images/display.png" width="49%" alt="The touch screen: disk 2 of a game in the drive, and the disks on the SD card">

@@ -487,7 +487,7 @@ async function open(path, title = '', files = false) {
   if (state.card !== 'ready') {
     folder = game = ''
     heading(true)
-    return empty(state.card === 'missing' ? 'No SD card.' : 'This SD card cannot be read. It must be formatted as FAT32.')
+    return empty(state.card === 'missing' ? 'No SD card.' : 'This SD card cannot be read. It must be formatted as FAT32 or exFAT.')
   }
   const what = source(), again = what === shown.what, r = await ask(what, 0)
   heading(r.complete)

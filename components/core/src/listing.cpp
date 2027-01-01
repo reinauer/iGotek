@@ -218,7 +218,7 @@ std::vector<CardEntry> find_set(const std::vector<CardEntry> &entries, const std
 
 // --- Listing ---
 
-bool Listing::add(std::string_view name, uint32_t size, bool folder) {
+bool Listing::add(std::string_view name, uint32_t size, bool folder, uint32_t place) {
     const size_t length = kName + name.size() + 1;
     if (length > kBlock) return true;
     if (used_ + length > kBlock) {
@@ -231,6 +231,7 @@ bool Listing::add(std::string_view name, uint32_t size, bool folder) {
     const uint16_t title = folder ? name.size() : title_of(name).size();
     std::memcpy(p + 4, &title, 2);
     p[6] = folder;
+    std::memcpy(p + 7, &place, 4);
     std::memcpy(p + kName, name.data(), name.size());
     p[kName + name.size()] = 0;
     items_.push_back((blocks_.size() - 1) * kBlock + used_);
@@ -242,6 +243,12 @@ uint32_t Listing::file_size(size_t i) const {
     uint32_t size;
     std::memcpy(&size, at(i), 4);
     return size;
+}
+
+uint32_t Listing::place(size_t i) const {
+    uint32_t place;
+    std::memcpy(&place, at(i) + 7, 4);
+    return place;
 }
 
 std::string_view Listing::title_at(const char *p) {
@@ -309,9 +316,10 @@ std::pair<size_t, size_t> Listing::find_game(const std::string &title) const {
     return {low, end - low};
 }
 
-void Fingerprint::add(std::string_view name, uint32_t size, bool folder) {
+void Fingerprint::add(std::string_view name, uint32_t size, bool folder, uint32_t place) {
     uint64_t h = 0xcbf29ce484222325 ^ size ^ (uint64_t)folder << 40;
     for (const char c : name) h = (h ^ (unsigned char)c) * 0x100000001b3;
+    h = (h ^ place) * 0x100000001b3;
     sum += h ^ h >> 29;
     count++;
 }

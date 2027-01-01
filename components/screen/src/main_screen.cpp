@@ -542,7 +542,7 @@ void MainScreen::update(const View &v) {
     else if (new_drive) place_rows(true);
     if (new_drive || new_cover) lv_obj_invalidate(floppy_);
     set_text(message_, l.card == Card::State::kMissing      ? "No SD card.\n\nPut one in to see your disks here."
-                       : l.card == Card::State::kUnreadable ? "This SD card cannot be read.\n\nIt must be formatted as FAT32."
+                       : l.card == Card::State::kUnreadable ? "This SD card cannot be read.\n\nIt must be formatted as FAT32 or exFAT."
                        : l.folder->failed                   ? "This folder cannot be read."
                        : l.folder->rows() || !lists_.empty() ? ""
                        : l.folder->list == LibraryView::List::kFound ? (l.folder->reading ? "Searching..." : "Nothing found.")

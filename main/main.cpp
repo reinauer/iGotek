@@ -76,7 +76,7 @@ class NoCard : public igotek::Card {
 public:
     State check() override { return State::kMissing; }
     std::unique_ptr<igotek::FolderReader> read_folder(const std::string &) override { return nullptr; }
-    std::shared_ptr<igotek::ImageStore> open(const std::string &) override { return nullptr; }
+    std::shared_ptr<igotek::ImageStore> open(const std::string &, uint32_t) override { return nullptr; }
     bool exists(const std::string &) override { return false; }
     std::unique_ptr<igotek::NewFile> create(const std::string &) override { return nullptr; }
     bool remove(const std::string &) override { return false; }

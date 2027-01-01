@@ -106,7 +106,7 @@ void Library::put_in(const std::string &path, bool ejected) {
     for (const auto &e : find_set(entries, name)) {
         const std::string file = folder + "/" + e.name;
         if (is_zip_name(e.name)) {
-            const auto zip = open_zip(file);
+            const auto zip = open_zip(file, e.place);
             // The others of the set follow later
             const bool ok = zip && (e.name != name || finish_unpacking(*zip));
             if (e.name == name) {
@@ -120,7 +120,7 @@ void Library::put_in(const std::string &path, bool ejected) {
             set.push_back({entry_of(zip->file).name, std::move(image), false});
             continue;
         }
-        const auto store = card_.open(file);
+        const auto store = card_.open(file, e.place);
         if (e.name == name) {
             if (!store) return fail();
             current = set.size();
@@ -287,15 +287,16 @@ bool Library::poll() {
     return copy_original() || unpack_more() || read_more() || save_more();
 }
 
-std::shared_ptr<Library::Unpacked> Library::open_zip(const std::string &path) {
+std::shared_ptr<Library::Unpacked> Library::open_zip(const std::string &path, uint32_t place) {
     for (const auto &u : unpacked_)
         if (u->path == path && (u->image->waiting() || u->image->has_file())) return u;
-    const auto zip = card_.open(path);
+    const auto zip = card_.open(path, place);
     const auto disk = zip ? find_zipped_disk(*zip) : std::nullopt;
     if (!disk) return nullptr;
     auto u = std::make_shared<Unpacked>();
     u->path = path;
     u->file = kUnpacked + without_extension(path) + disk->name.substr(disk->name.rfind('.'));
+    u->place = place;
     u->disk = *disk;
     u->image = std::make_shared<UnpackedImage>(disk->size);
     // Still there from the last time. It is complete, as it got its name last
@@ -308,7 +309,7 @@ std::shared_ptr<Library::Unpacked> Library::open_zip(const std::string &path) {
 void Library::unpack(Unpacked &u) {
     if (unpacking_ != &u) {
         unzipped_.reset();             // first, as it may be the same file
-        auto zip = card_.open(u.path);
+        auto zip = card_.open(u.path, u.place);
         unzipper_ = zip ? std::make_unique<Unzipper>(std::move(zip), u.disk) : nullptr;
         unzipped_ = card_.create(u.file);
         unpacking_ = &u;
@@ -503,8 +504,8 @@ namespace {
 constexpr size_t kReadAtOnce = 32, kPiece = 16384;
 // The list of a large folder: this, a fingerprint of its content, the number of bytes of
 // the names, the path. Then the names like in Listing, and where each of them is
-constexpr char kListMark[9] = "iGotekL1";
-constexpr uint32_t kListHeader = 32;
+constexpr char kListMark[9] = "iGotekL2";
+constexpr uint32_t kListHeader = 32, kBeforeName = 9;   // size, folder, place
 
 void put(std::string &s, const void *data, size_t n) { s.append((const char *)data, n); }
 
@@ -608,14 +609,15 @@ void Library::work(Job &job) {
         bool ok = job.list->read(job.at, (uint8_t *)&piece[old], n);
         job.at += n;
         size_t at = 0;
-        while (ok && at + 5 < piece.size()) {
-            const size_t end = piece.find('\0', at + 5);
+        while (ok && at + kBeforeName < piece.size()) {
+            const size_t end = piece.find('\0', at + kBeforeName);
             if (end == piece.npos) break;
-            uint32_t size;
+            uint32_t size, place;
             std::memcpy(&size, &piece[at], 4);
-            const std::string_view name(&piece[at + 5], end - at - 5);
-            ok = job.files.add(name, size, piece[at + 4]);
-            job.print.add(name, size, piece[at + 4]);
+            std::memcpy(&place, &piece[at + 5], 4);
+            const std::string_view name(&piece[at + kBeforeName], end - at - kBeforeName);
+            ok = job.files.add(name, size, piece[at + 4], place);
+            job.print.add(name, size, piece[at + 4], place);
             at = end + 1;
         }
         job.rest = piece.substr(at);
@@ -659,11 +661,11 @@ void Library::work(Job &job) {
         if (more) {
             if (!usable(e) || (job.path.empty() && "/" + e.name == kFolder)) continue;
             if (job.what == What::kCheck) {
-                job.print.add(e.name, e.size, e.folder);
+                job.print.add(e.name, e.size, e.folder, e.place);
                 continue;
             }
-            more = job.files.add(e.name, e.size, e.folder);
-            if (more) job.print.add(e.name, e.size, e.folder);
+            more = job.files.add(e.name, e.size, e.folder, e.place);
+            if (more) job.print.add(e.name, e.size, e.folder, e.place);
             if (more) continue;
         }
         const bool failed = job.reader->failed();
@@ -742,7 +744,7 @@ bool Library::save_more() {
     const auto stop = [&] { saving_.reset(); return true; };
     std::string piece;
     if (s.phase == 0) {
-        for (size_t i = 0; i < files.size(); i++) s.names += 6 + std::strlen(files.name(i));
+        for (size_t i = 0; i < files.size(); i++) s.names += kBeforeName + 1 + std::strlen(files.name(i));
         const uint32_t length = s.folder->path.size();
         put(piece, kListMark, 8), put(piece, &s.print.count, 4), put(piece, &s.names, 4), put(piece, &s.print.sum, 8), put(piece, &length, 4);
         piece.resize(kListHeader);
@@ -752,15 +754,15 @@ bool Library::save_more() {
         s.phase = 1;
     } else if (s.phase == 1) {
         for (; s.at < files.size() && piece.size() < kPiece; s.at++) {
-            const uint32_t size = files.file_size(s.at);
+            const uint32_t size = files.file_size(s.at), place = files.place(s.at);
             const char folder = files.folder(s.at);
-            put(piece, &size, 4), put(piece, &folder, 1), put(piece, files.name(s.at), std::strlen(files.name(s.at)) + 1);
+            put(piece, &size, 4), put(piece, &folder, 1), put(piece, &place, 4), put(piece, files.name(s.at), std::strlen(files.name(s.at)) + 1);
         }
         if (s.at == files.size()) s.phase = 2, s.at = 0;
     } else {
         for (; s.at < files.size() && piece.size() < kPiece; s.at++) {
             put(piece, &s.names, 4);
-            s.names += 6 + std::strlen(files.name(s.at));
+            s.names += kBeforeName + 1 + std::strlen(files.name(s.at));
         }
     }
     if (!s.file || !s.file->write((const uint8_t *)piece.data(), piece.size())) return stop();
@@ -777,20 +779,28 @@ std::vector<CardEntry> Library::find_entries(const std::string &folder, const st
         return f.files.entries(from, count);
     };
     if (const Known *k = known(folder); k && k->complete) return game(*k->folder);
-    if (!parse_disk_name(name).numbered() && card_.exists(folder + "/" + name)) return {{name, 1, false}};
     std::vector<CardEntry> out;
+    // Otherwise only this one is needed
+    const bool numbered = parse_disk_name(name).numbered();
+    const auto there = [&] { return std::any_of(out.begin(), out.end(), [&](const auto &e) { return e.name == name; }); };
+    if (const Known *k = known(folder); k && !numbered) {
+        out = game(*k->folder);
+        if (there()) return out;
+        out.clear();
+    }
     Fingerprint print;
     uint32_t names = 0, offsets = 0;
     if (const auto list = open_list_file(folder, print, names, offsets)) {
         const auto get = [&](uint32_t i, CardEntry &e) {
             uint32_t at = 0;
-            char text[5 + 256 * 3] = {};
-            if (!list->read(offsets + i * 4, (uint8_t *)&at, 4) || at + 6 > names) return false;
+            char text[kBeforeName + 256 * 3] = {};
+            if (!list->read(offsets + i * 4, (uint8_t *)&at, 4) || at + kBeforeName + 1 > names) return false;
             const uint32_t n = std::min<uint32_t>(sizeof(text) - 1, names - at);
             if (!list->read(offsets - names + at, (uint8_t *)text, n)) return false;
             std::memcpy(&e.size, text, 4);
             e.folder = text[4];
-            e.name = text + 5;
+            std::memcpy(&e.place, text + 5, 4);
+            e.name = text + kBeforeName;
             return true;
         };
         const std::string title = game_title(name);
@@ -804,10 +814,10 @@ std::vector<CardEntry> Library::find_entries(const std::string &folder, const st
         }
         for (; low < print.count && get(low, e) && same_name(game_title(e.name), title); low++) out.push_back(e);
         // Newer than the list
-        if (std::none_of(out.begin(), out.end(), [&](const auto &x) { return x.name == name; }) && card_.exists(folder + "/" + name))
-            out.push_back({name, 1, false});
+        if (!there() && card_.exists(folder + "/" + name)) out.push_back({name, 1, false});
         return out;
     }
+    if (!numbered && card_.exists(folder + "/" + name)) return {{name, 1, false}};
     while (read(folder)->reading) {}
     const Known *k = known(folder);
     return k ? game(*k->folder) : out;
@@ -842,7 +852,7 @@ void Library::add_file(const std::string &path, uint32_t size) {
     job.files.add(name, size, false);
     publish(job, true);
     if (job.files.size() < kLarge) return;
-    for (size_t i = 0; i < job.files.size(); i++) job.print.add(job.files.name(i), job.files.file_size(i), job.files.folder(i));
+    for (size_t i = 0; i < job.files.size(); i++) job.print.add(job.files.name(i), job.files.file_size(i), job.files.folder(i), job.files.place(i));
     saving_ = std::make_unique<Saving>(Saving{.folder = known(folder)->folder, .print = job.print, .file = nullptr});
 }
 

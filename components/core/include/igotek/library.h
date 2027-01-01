@@ -34,7 +34,8 @@ public:
     virtual State check() = 0;
     // Paths start with "/". All entries, in any order. Null if there is no such folder
     virtual std::unique_ptr<FolderReader> read_folder(const std::string &path) = 0;
-    virtual std::shared_ptr<ImageStore> open(const std::string &path) = 0;
+    // place: from its entry, if known
+    virtual std::shared_ptr<ImageStore> open(const std::string &path, uint32_t place = 0) = 0;
     virtual bool exists(const std::string &path) = 0;
     // Makes the folders on the way to it, too. Replaces an old file, once the
     // new one is finished
@@ -123,6 +124,7 @@ public:
 private:
     struct Unpacked {
         std::string path, file;        // the ZIP file, and the disk out of it
+        uint32_t place;                // of the ZIP file
         ZippedDisk disk;
         std::shared_ptr<UnpackedImage> image;
         bool checked = false;          // whether it is still like in the ZIP file:
@@ -135,7 +137,7 @@ private:
         bool changed;                  // there is a copy of the original
         std::shared_ptr<Unpacked> zip = nullptr;
     };
-    std::shared_ptr<Unpacked> open_zip(const std::string &path);
+    std::shared_ptr<Unpacked> open_zip(const std::string &path, uint32_t place);
     void unpack(Unpacked &u);          // a piece
     bool finish_unpacking(Unpacked &u);
     void check(Unpacked &u);           // a piece
