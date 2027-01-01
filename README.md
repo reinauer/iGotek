@@ -8,6 +8,15 @@ the Amiga in mind.
 The board with the touch screen inserts disks from its SD card (FAT32). The other
 one has a single disk that you send to it.
 
+<p>
+<img src="images/display.png" width="49%" alt="The touch screen: disk 2 of a game in the drive, and the disks on the SD card">
+<img src="images/web.png" width="49%" alt="The same in the browser">
+<img src="images/display-gotek.png" width="49%" alt="The settings of the Gotek on the touch screen">
+<img src="images/web-gotek.png" width="49%" alt="The settings of the Gotek in the browser">
+</p>
+
+The touch screen is on the left, the browser on the right.
+
 ## Hardware
 
 | | Guition JC3248W535C | ESP32-S3 Super Mini |
