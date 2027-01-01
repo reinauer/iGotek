@@ -132,11 +132,13 @@ void MainScreen::draw_bar(lv_event_t *e) {
     if (gel) {
         round_fill(l, {a.x1, a.y1 + 1, a.x2, a.y2}, LV_RADIUS_CIRCLE, kWhite);
         gradient(l, {a.x1, a.y1, a.x2, a.y2 - 1}, LV_RADIUS_CIRCLE, {{LV_COLOR_MAKE(0x63, 0x65, 0x63), 0}, {LV_COLOR_MAKE(0xbd, 0xbe, 0xbd), 255}});
-        const int thick = h - 5, filled = thick + std::min(self->track_, kTracks - 1) * (w - 4 - thick) / (kTracks - 1);
-        const lv_area_t full = {a.x1 + 2, a.y1 + 2, a.x1 + 1 + filled, a.y1 + 1 + thick};
-        if (self->writing_) gradient(l, full, LV_RADIUS_CIRCLE, {{LV_COLOR_MAKE(0xe3, 0x8a, 0x7a), 0}, {LV_COLOR_MAKE(0xa5, 0x2a, 0x17), 140}, {LV_COLOR_MAKE(0xdd, 0x6a, 0x55), 255}});
-        else draw_blue(l, full, LV_RADIUS_CIRCLE);
-        return draw_gloss(l, {full.x1 + 3, full.y1, full.x2 - 3, full.y2}, LV_RADIUS_CIRCLE);
+        // Where the head is. Not a bar that fills: nothing is done at the end
+        constexpr int kWide = 24;
+        const int x = a.x1 + 2 + std::min(self->track_, kTracks - 1) * (w - 4 - kWide) / (kTracks - 1);
+        const lv_area_t puck = {x, a.y1 + 2, x + kWide - 1, a.y2 - 2};
+        if (self->writing_) gradient(l, puck, LV_RADIUS_CIRCLE, {{LV_COLOR_MAKE(0xe3, 0x8a, 0x7a), 0}, {LV_COLOR_MAKE(0xa5, 0x2a, 0x17), 140}, {LV_COLOR_MAKE(0xdd, 0x6a, 0x55), 255}});
+        else draw_blue(l, puck, LV_RADIUS_CIRCLE);
+        return draw_gloss(l, {puck.x1 + 3, puck.y1, puck.x2 - 3, puck.y2}, LV_RADIUS_CIRCLE);
     }
     fill(l, a.x1, a.y1, w, h, kBlue);
     const int at = std::min(self->track_, kTracks - 1) * (w - 4) / (kTracks - 1);

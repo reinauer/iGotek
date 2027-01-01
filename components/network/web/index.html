@@ -91,8 +91,9 @@ summary { min-height: 44px; margin-top: 20px; font-size: 18px; font-weight: 600;
 .gel #drive { border-color: #7c7c7c; box-shadow: 0 1px #fffc }
 .gel h1 { text-shadow: 0 1px #fffa }
 .gel #bar { height: 22px; padding: 3px; border-radius: 11px; background: linear-gradient(#777, #c4c4c4); box-shadow: inset 0 2px 4px #0009, 0 1px #fff }
-.gel #bar i { width: calc(16px + (100% - 16px) * var(--at)); height: 16px; margin: 0; border-radius: 8px; background: linear-gradient(#fffd, #fff3) 50% 1px/calc(100% - 10px) 46% no-repeat, linear-gradient(#8fb4ec, #23418c 55%, #5c8ee0); box-shadow: 0 1px 3px #0008; transition: width .5s }
-.gel #bar.writing i { background: linear-gradient(#fffd, #fff3) 50% 1px/calc(100% - 10px) 46% no-repeat, linear-gradient(#e38a7a, #a52a17 55%, #dd6a55) }
+.gel #bar i { width: 30px; height: 16px; margin-left: calc((100% - 30px) * var(--at)); position: relative; border-radius: 8px; background: linear-gradient(#8fb4ec, #23418c 55%, #5c8ee0); box-shadow: 0 1px 3px #0008; transition: margin-left .5s }
+.gel #bar i::before { content: ""; position: absolute; inset: 1px 4px 50%; border-radius: 6px 6px 3px 3px; background: linear-gradient(#fffd, #fff3) }
+.gel #bar.writing i { background: linear-gradient(#e38a7a, #a52a17 55%, #dd6a55) }
 .gel #list:has(.row) { overflow: hidden; border: 1px solid #6b7690; border-radius: 14px; background: #fff; box-shadow: var(--paper) }
 .gel .row { border: 0; border-radius: 0; background: none; box-shadow: none; text-shadow: none }
 .gel .row:nth-child(even) { background: #e9eff9 }
