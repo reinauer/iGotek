@@ -10,6 +10,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
+#include "hal/usb_wrap_ll.h"
 #include "soc/rtc_cntl_reg.h"
 #include "tusb.h"
 
@@ -129,8 +130,7 @@ void UsbStick::restart_for_install() {
     vTaskDelay(kUnpluggedTime);
     // Our USB controller lets go of the port, and the chip's own installer gets
     // it. A restart resets neither of these registers.
-    periph_module_reset(PERIPH_USB_MODULE);
-    periph_module_disable(PERIPH_USB_MODULE);
+    PERIPH_RCC_ATOMIC() { usb_wrap_ll_reset_register(); }
     REG_CLR_BIT(RTC_CNTL_USB_CONF_REG, RTC_CNTL_SW_HW_USB_PHY_SEL | RTC_CNTL_SW_USB_PHY_SEL | RTC_CNTL_USB_PAD_ENABLE);
     REG_WRITE(RTC_CNTL_OPTION1_REG, RTC_CNTL_FORCE_DOWNLOAD_BOOT);
     esp_restart();

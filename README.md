@@ -140,8 +140,8 @@ it beside the disk under the same name: `Lemmings.png` or `Lemmings.jpg`.
 
 ## Building
 
-With [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/v5.5.7/esp32s3/get-started/)
-5.5:
+With [ESP-IDF](https://docs.espressif.com/projects/esp-idf/en/v6.1.1/esp32s3/get-started/)
+6.1:
 
     . ~/esp/esp-idf/export.sh
     ./build.sh super-mini              # or jc3248

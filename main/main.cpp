@@ -47,8 +47,6 @@ constexpr char kSetupPassword[] = "";  // made up, and shown on the screen
 #define BOARD "super-mini"
 constexpr char kSetupPassword[] = "amiga-gotek";
 #endif
-// Right behind the description of the firmware, where the update looks for it
-extern "C" const __attribute__((section(".rodata_custom_desc"), used)) igotek::BoardMark board_mark = {"iGotek board", BOARD};
 
 // A disk that lives in external RAM and is gone when the power is
 class RamDisk : public igotek::ImageStore {
@@ -178,6 +176,9 @@ void do_now(const Job &job) {
 }
 
 }  // namespace
+
+// Right behind the description of the firmware, where the update looks for it
+extern "C" const __attribute__((section(".rodata_custom_desc"), used)) igotek::BoardMark board_mark = {"iGotek board", BOARD};
 
 extern "C" void app_main() {
     igotek::start_log_buffer();

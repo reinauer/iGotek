@@ -1,6 +1,6 @@
 #!/bin/sh
 # Usage: ./build.sh super-mini|jc3248 [idf.py arguments, default: build]
-# Needs ESP-IDF 5.5: . ~/esp/esp-idf/export.sh
+# Needs ESP-IDF 6.1: . ~/esp/esp-idf/export.sh
 set -e
 cd "$(dirname "$0")"
 board=$1
