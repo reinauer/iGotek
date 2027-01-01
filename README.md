@@ -156,12 +156,6 @@ The pages of the touch screen are tested there, too, and drawn as pictures:
     cmake -S test/screen -B build-screen && cmake --build build-screen
     build-screen/screens <folder for the pictures>
 
-### Releasing
-
-Push a tag such as `v1.0`. GitHub builds everything and makes a draft of the
-release, with all files that iGotek looks for. It is offered to everybody once you
-publish the draft. The page for installing follows a few minutes later.
-
 ## License
 
 iGotek is under the [MIT License](LICENSE). The software by others inside it, and
