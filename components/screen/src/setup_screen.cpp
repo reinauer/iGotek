@@ -7,7 +7,8 @@ extern "C" const lv_image_dsc_t kSplashImage;
 namespace igotek {
 
 void draw_splash(lv_obj_t *page) {
-    prepare_page(page);
+    lv_obj_set_scrollable(page, false);
+    lv_obj_set_style_bg_opa(page, LV_OPA_COVER, 0);
     lv_obj_set_style_bg_color(page, LV_COLOR_MAKE(0x12, 0x12, 0x0f), 0);
     lv_obj_t *image = lv_image_create(page);
     lv_image_set_src(image, &kSplashImage);
@@ -22,7 +23,7 @@ SetupScreen::SetupScreen(lv_obj_t *page, std::function<void()> on_skip) : on_ski
     // The code beside the text, or above it
     const bool lying = page_width() > page_height();
     const int x = lying ? 264 : 24, y = lying ? 66 : 282;
-    box(page, lying ? 24 : 52, lying ? 52 : 54, 216, 216, kWhite, false);
+    lv_obj_set_style_radius(box(page, lying ? 24 : 52, lying ? 52 : 54, 216, 216, kWhite, false), gel ? 12 : 0, 0);
     code_ = lv_qrcode_create(page);
     lv_qrcode_set_size(code_, 188);
     lv_qrcode_set_dark_color(code_, kBlack);

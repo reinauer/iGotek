@@ -49,6 +49,7 @@ struct View {
     std::shared_ptr<const Cover> cover;   // null if there is none
     OnlineUpdateState update;
     std::optional<KeptDiskView> kept;  // only for boards without a card slot
+    bool gel = false;                  // the style, or else AmigaOS
 };
 
 }  // namespace igotek

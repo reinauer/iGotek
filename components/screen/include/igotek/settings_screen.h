@@ -14,6 +14,7 @@ namespace igotek {
 struct SettingsCalls {
     std::function<void()> set_up_wifi;
     std::function<void()> turn;            // the picture by 90 degrees
+    std::function<void(bool)> set_gel;     // or else AmigaOS, see look.h
     enum class Update { kCheck, kIgotek, kGotek };
     std::function<void(Update)> update;
     std::function<void()> install_mode;    // restart so that a computer can install new software

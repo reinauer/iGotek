@@ -3,6 +3,7 @@
 #include <cctype>
 #include <cstring>
 #include <memory>
+#include <string_view>
 
 #include "cJSON.h"
 #include "esp_heap_caps.h"
@@ -140,6 +141,7 @@ Json state_json() {
     add(j.get(), "version", web->version);
     add(j.get(), "board", web->board);
     add(j.get(), "screen", (bool)web->read_screen);
+    add(j.get(), "style", v.gel ? "gel" : "amiga");
     add(j.get(), "uptime", (double)(esp_timer_get_time() / 1000000));
     add(j.get(), "reset_reason", (double)esp_reset_reason());
     add(j.get(), "free_memory", (double)esp_get_free_internal_heap_size());
@@ -599,6 +601,14 @@ esp_err_t post_name(httpd_req_t *r) {
     return send(r, state_json());
 }
 
+// {"style": "gel"} or "amiga", for these pages and the screen
+esp_err_t post_style(httpd_req_t *r) {
+    const std::string style = field(body(r), "style");
+    if (style != "gel" && style != "amiga") return fail(r, "400 Bad Request", "There is gel and amiga");
+    web->set_gel(style == "gel");
+    return send(r, state_json());
+}
+
 esp_err_t get_page(httpd_req_t *r) {
     const NetworkState n = wifi_state();
     // Whatever address a phone tries in our network, it ends up here
@@ -614,7 +624,13 @@ esp_err_t get_page(httpd_req_t *r) {
     httpd_resp_set_hdr(r, "Cache-Control", "no-cache");
     httpd_resp_set_hdr(r, "X-Frame-Options", "DENY");
     const bool setup = n.mode == NetworkState::Mode::kSetup || host == "192.168.4.1";
-    return httpd_resp_sendstr(r, setup ? setup_html : index_html);
+    const char *const html = setup ? setup_html : index_html;
+    if (!web->view().gel) return httpd_resp_sendstr(r, html);
+    // Says so at the start, or it would look like AmigaOS for a moment
+    static constexpr std::string_view kStart = "<!doctype html>\n<html lang=\"en\"";
+    if (httpd_resp_send_chunk(r, kStart.data(), kStart.size()) != ESP_OK || httpd_resp_sendstr_chunk(r, " class=\"gel\"") != ESP_OK ||
+        httpd_resp_sendstr_chunk(r, html + kStart.size()) != ESP_OK) return ESP_FAIL;
+    return httpd_resp_send_chunk(r, nullptr, 0);
 }
 
 struct Route {
@@ -635,7 +651,7 @@ constexpr Route kRoutes[] = {
     {"/api/v1/gotek-update", HTTP_POST, post_gotek_update}, {"/api/v1/online-update", HTTP_POST, post_online_update},
     {"/api/v1/gotek-settings", HTTP_POST, post_gotek_settings}, {"/api/v1/disk", HTTP_GET, get_disk},
     {"/api/v1/screen", HTTP_GET, get_screen},      {"/api/v1/touch", HTTP_POST, post_touch},
-    {"/api/v1/name", HTTP_POST, post_name},
+    {"/api/v1/name", HTTP_POST, post_name},        {"/api/v1/style", HTTP_POST, post_style},
 };
 
 }  // namespace

@@ -21,6 +21,18 @@ button:active { box-shadow: inset 1px 1px #000, inset -1px -1px #fff }
 label { display: block; margin-top: 16px }
 input { display: block; width: 100%; height: 52px; margin-top: 6px; padding: 0 14px; border: 0; border-radius: 0; background: #fff; color: #000; box-shadow: inset 1px 1px #000, inset -1px -1px #fff; font: inherit }
 #problem { padding: 14px; background: #fff; font-weight: 600 }
+/* As on the main page */
+.gel { --gray: linear-gradient(#fdfdfd, #d9d9d9 52%, #c8c8c8 53%, #eee); --blue: linear-gradient(#fff6, #fff1) 0 0/100% 46% no-repeat, linear-gradient(#426ab6, #23418c 55%, #4f7bcb); --paper: inset 0 2px 5px #0005, 0 1px #fffc }
+.gel body { background: repeating-linear-gradient(#ffffff1f 0 1px, #fff0 1px 4px), linear-gradient(#cdcdcd, #aaa) fixed; color: #10182a }
+.gel header { position: relative; background: linear-gradient(#b4cbee, #84a4d6 50%, #7496ca 51%, #9ab7e4); border-bottom: 1px solid #3c5484; box-shadow: inset 0 1px #fffc, 0 2px 5px #0005; text-shadow: 0 1px #fff8 }
+.gel button { border: 1px solid #6e6e6e; border-radius: 26px; background: var(--gray); color: #10182a; box-shadow: 0 1px 2px #0006, 0 1px #fffb }
+.gel button:active { filter: brightness(.82) }
+.gel #networks:has(button) { overflow: hidden; margin-bottom: 16px; border: 1px solid #6b7690; border-radius: 14px; background: #fff; box-shadow: var(--paper) }
+.gel .network { border: 0; border-radius: 0; background: none; box-shadow: none }
+.gel .network:nth-child(even) { background: #e9eff9 }
+.gel .network[aria-pressed=true], .gel #join { border-color: #14275a; background: var(--blue); color: #fff; text-shadow: 0 -1px 1px #0008 }
+.gel input { border: 1px solid #6b7690; border-radius: 26px; padding: 0 18px; box-shadow: var(--paper) }
+.gel #problem { border-radius: 14px }
 [hidden] { display: none !important }
 </style>
 </head>

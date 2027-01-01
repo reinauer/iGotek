@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
 #include <functional>
@@ -192,6 +193,11 @@ extern "C" void app_main() {
     disks.offer_gotek_update(gotek_update.load());
     usb.start(disks);
 
+    static std::atomic<bool> gel = load("style") == "gel";
+    const auto set_gel = [](bool on) {
+        gel = on;
+        do_later([=] { save("style", on ? "gel" : "amiga"); });
+    };
     const auto view = [] {
         igotek::View v{disks.state(), library.view(), usb.in_use(), disks.gotek(), igotek::wifi_state(), nullptr,
                        igotek::online_update_state()};
@@ -200,6 +206,7 @@ extern "C" void app_main() {
 #else
         v.kept = kept.view();
 #endif
+        v.gel = gel;
         return v;
     };
     // Without a card there is a freshly formatted disk to try things with. It
@@ -247,6 +254,7 @@ extern "C" void app_main() {
                 .restore = [] { do_later([] { library.restore_original(); }); }},
             .settings = {
                 .set_up_wifi = [] { do_later(igotek::set_up_wifi); },
+                .set_gel = set_gel,
                 .update = [](igotek::SettingsCalls::Update what) {
                     using Update = igotek::SettingsCalls::Update;
                     if (what == Update::kCheck) igotek::check_online_update();
@@ -268,7 +276,7 @@ extern "C" void app_main() {
 #endif
 
     igotek::start_wifi({load, save}, kSetupPassword);
-    igotek::start_web_server({BOARD, esp_app_get_description()->version, view, do_now, prepare_restart, library, card, disks, gotek_update,
+    igotek::start_web_server({BOARD, esp_app_get_description()->version, view, do_now, prepare_restart, set_gel, library, card, disks, gotek_update,
 #if CONFIG_IGOTEK_SD_CARD
         nullptr,
 #else

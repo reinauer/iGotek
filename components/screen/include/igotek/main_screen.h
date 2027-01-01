@@ -32,6 +32,7 @@ private:
         MainScreen *screen;
         lv_obj_t *box, *name, *from, *info;
         int index = -1;
+        bool here = false;             // in the drive
     };
 
     void build_drive(lv_obj_t *parent);

@@ -71,10 +71,13 @@ SearchScreen::SearchScreen(lv_obj_t *page, std::function<void(const std::string 
     : search_(std::move(search)), back_(std::move(back)) {
     prepare_page(page);
     page_bar(page, "Search", [](lv_event_t *e) { ((SearchScreen *)lv_event_get_user_data(e))->back_(); }, this);
-    lv_obj_t *field = box(page, 8, kBarHeight + 8, page_width() - 16, 40, kWhite, false);
-    lv_obj_add_event_cb(field, [](lv_event_t *e) { frame(lv_event_get_layer(e), area_of(e), kBlack, kWhite); },
-                        LV_EVENT_DRAW_MAIN_END, nullptr);
-    text_ = label(field, &kFont20, LV_ALIGN_LEFT_MID, 10, 0);
+    lv_obj_t *field = box(page, 8, kBarHeight + 8, page_width() - 16, 40, gel ? kGrey : kWhite, false);
+    lv_obj_add_event_cb(field, [](lv_event_t *e) {
+        if (!gel) return frame(lv_event_get_layer(e), area_of(e), kBlack, kWhite);
+        round_fill(lv_event_get_layer(e), area_of(e), LV_RADIUS_CIRCLE, kEdge);
+        round_fill(lv_event_get_layer(e), inside(area_of(e), 1), LV_RADIUS_CIRCLE, kWhite);
+    }, LV_EVENT_DRAW_MAIN_END, nullptr);
+    text_ = label(field, &kFont20, LV_ALIGN_LEFT_MID, gel ? 16 : 10, 0);
     const int top = kBarHeight + 56, height = std::min(page_height() - top - 4, 280);
     keys_ = box(page, 2, page_height() - height - 2, page_width() - 4, height, kGrey, false);
     lv_obj_set_clickable(keys_, true);
@@ -122,14 +125,18 @@ void SearchScreen::draw_keys(lv_event_t *e) {
     for (int i = 0; i < (int)std::size(kKeys); i++) {
         const lv_area_t a = self->area_of_key(i);
         const bool down = i == self->down_;
-        if (down || i == kGo) fill(l, a.x1, a.y1, lv_area_get_width(&a), lv_area_get_height(&a), kBlue);
-        frame(l, a, down ? kBlack : kWhite, down ? kWhite : kBlack);
+        if (gel) {
+            draw_gel_button(l, a, 7, i == kGo, down);
+        } else {
+            if (down || i == kGo) fill(l, a.x1, a.y1, lv_area_get_width(&a), lv_area_get_height(&a), kBlue);
+            frame(l, a, down ? kBlack : kWhite, down ? kWhite : kBlack);
+        }
         lv_draw_label_dsc_t text;
         lv_draw_label_dsc_init(&text);
         text.text = kKeys[i].text;
         text.text_static = 1;
         text.font = &kFont20;
-        text.color = kBlack;
+        text.color = gel && i == kGo ? kWhite : kBlack;
         text.align = LV_TEXT_ALIGN_CENTER;
         const int h = lv_font_get_line_height(&kFont20), top = (a.y1 + a.y2 - h) / 2;
         const lv_area_t place = {a.x1, top, a.x2, top + h - 1};

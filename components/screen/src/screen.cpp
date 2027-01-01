@@ -1,6 +1,7 @@
 #include "igotek/screen.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstring>
 #include <memory>
@@ -17,6 +18,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
+#include "igotek/look.h"
 #include "igotek/setup_screen.h"
 #include "panel_commands.h"
 
@@ -198,7 +200,7 @@ constexpr uint32_t kSplashTime = 2500;
 lv_obj_t *splash_page;
 bool turn_wanted;
 
-// Everything but the logo. Made anew when the picture is turned
+// Everything but the logo. Made anew when the picture is turned or looks different
 struct Pages {
     lv_obj_t *main_page = lv_obj_create(nullptr), *settings_page = lv_obj_create(nullptr);
     lv_obj_t *setup_page = lv_obj_create(nullptr), *disk_page = lv_obj_create(nullptr);
@@ -236,8 +238,9 @@ struct Pages {
         setup = std::make_unique<SetupScreen>(setup_page, calls.on_leave_setup);
     }
     ~Pages() {
-        for (auto *page : {main_page, settings_page, setup_page, disk_page, search_page, gotek_page}) lv_obj_delete(page);
+        for (auto *page : all()) lv_obj_delete(page);
     }
+    std::array<lv_obj_t *, 6> all() const { return {main_page, settings_page, setup_page, disk_page, search_page, gotek_page}; }
     void update(const View &view) {
         main->update(view);
         settings->update(view);
@@ -248,27 +251,33 @@ struct Pages {
 };
 std::unique_ptr<Pages> pages;
 
-void turn(const View &view) {
-    turn_wanted = false;
-    // Something must be shown while the pages go
+void make_pages_anew(const View &view) {
+    // Something must be shown while the pages go. The logo and the install mode just stay
+    const auto old = pages->all();
+    const size_t shown = std::find(old.begin(), old.end(), lv_screen_active()) - old.begin();
     lv_obj_t *between = lv_obj_create(nullptr);
-    lv_screen_load(between);
+    if (shown < old.size()) lv_screen_load(between);
     pages.reset();
-    direction = (direction + 1) & 3;
+    if (turn_wanted) direction = (direction + 1) & 3;
+    gel = view.gel;
     const ScreenSize size = screen_size();
     lv_display_set_resolution(nullptr, size.width, size.height);
     pages = std::make_unique<Pages>();
     pages->update(view);
-    lv_screen_load(pages->settings_page);
+    if (shown < old.size()) lv_screen_load(pages->all()[shown]);
     lv_obj_delete(between);
-    calls.save_direction(direction);
+    if (turn_wanted) calls.save_direction(direction);
+    turn_wanted = false;
 }
 
 // Runs every 50 ms
 void update_screens(lv_timer_t *) {
     const View view = calls.view();
-    if (!pages) pages = std::make_unique<Pages>();
-    if (turn_wanted) turn(view);
+    if (!pages) {
+        gel = view.gel;
+        pages = std::make_unique<Pages>();
+    }
+    if (turn_wanted || gel != view.gel) make_pages_anew(view);
     pages->update(view);
 
     lv_obj_t *const shown = lv_screen_active();

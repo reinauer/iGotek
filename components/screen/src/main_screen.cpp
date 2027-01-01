@@ -43,26 +43,46 @@ std::string size_text(uint32_t bytes) {
     return bytes < 10240 * 1024 ? std::to_string((bytes + 512) / 1024) + " KB" : std::to_string(bytes >> 20) + " MB";
 }
 
+// A floppy made of gel
+void draw_gel_floppy(lv_layer_t *l, int x, int y, int size, lv_color_t color) {
+    const auto at = [=](int left, int top, int width, int height) -> lv_area_t {
+        return {x + left * size / 96, y + top * size / 96, x + (left + width) * size / 96 - 1, y + (top + height) * size / 96 - 1};
+    };
+    const bool small = size < 48;
+    const int radius = small ? 3 : 6;
+    const lv_area_t all = at(0, 0, 96, 96);
+    round_fill(l, all, radius, lv_color_darken(color, 130));
+    gradient(l, inside(all, 1), radius, {{lv_color_lighten(color, 90), 0}, {color, 128}, {lv_color_darken(color, 70), 255}});
+    gradient(l, at(26, 2, 44, 30), small ? 1 : 3, {{LV_COLOR_MAKE(0xf4, 0xf4, 0xf4), 0}, {LV_COLOR_MAKE(0xb9, 0xbe, 0xc8), 255}});
+    round_fill(l, at(54, 7, 9, 20), 0, kDark);
+    round_fill(l, at(15, 44, 66, small ? 46 : 51), small ? 1 : 4, LV_COLOR_MAKE(0xfb, 0xfb, 0xfa));
+    if (small) return;
+    round_fill(l, at(15, 44, 66, 11), 4, LV_COLOR_MAKE(0x5b, 0x82, 0xc4));
+    round_fill(l, at(15, 50, 66, 5), 0, LV_COLOR_MAKE(0x5b, 0x82, 0xc4));
+    for (const auto &[top, width] : {std::pair{63, 50}, {73, 50}, {83, 32}}) round_fill(l, at(23, top, width, 2), 0, LV_COLOR_MAKE(0x9a, 0xa5, 0xbb));
+    gradient(l, at(4, 3, 88, 38), 5, {{kWhite, 0, 130}, {kWhite, 255, 15}});
+}
+
 // A magnifying glass, which the font does not have
 void draw_glass(lv_event_t *e) {
     lv_layer_t *l = lv_event_get_layer(e);
     const lv_area_t a = area_of(e);
-    const int x = (a.x1 + a.x2) / 2 - 2, y = (a.y1 + a.y2) / 2 - 2;
+    const int x = (a.x1 + a.x2) / 2 - 2, y = (a.y1 + a.y2) / 2 - 2, size = gel ? 6 : 8;
     lv_draw_arc_dsc_t ring;
     lv_draw_arc_dsc_init(&ring);
     ring.color = kBlack;
-    ring.width = 3;
+    ring.width = gel ? 2 : 3;
     ring.center = {x, y};
-    ring.radius = 8;
+    ring.radius = size;
     ring.start_angle = 0;
     ring.end_angle = 360;
     lv_draw_arc(l, &ring);
     lv_draw_line_dsc_t handle;
     lv_draw_line_dsc_init(&handle);
     handle.color = kBlack;
-    handle.width = 4;
-    handle.p1 = {(lv_value_precise_t)(x + 6), (lv_value_precise_t)(y + 6)};
-    handle.p2 = {(lv_value_precise_t)(x + 12), (lv_value_precise_t)(y + 12)};
+    handle.width = gel ? 3 : 4;
+    handle.p1 = {(lv_value_precise_t)(x + size - 2), (lv_value_precise_t)(y + size - 2)};
+    handle.p2 = {(lv_value_precise_t)(x + size + 4 - 2 * gel), (lv_value_precise_t)(y + size + 4 - 2 * gel)};
     lv_draw_line(l, &handle);
 }
 
@@ -86,6 +106,12 @@ void MainScreen::draw_disk(lv_event_t *e) {
     const int x = all.x1 + 23, y = all.y1;
     const lv_area_t a = {x, y, x + 95, y + 95};
     const DriveState &d = self->view_.drive;
+    if (gel && d.current < 0) {
+        // An empty slot
+        round_fill(l, a, 8, kEdge);
+        return gradient(l, inside(a, 1), 7, {{LV_COLOR_MAKE(0xa5, 0xa6, 0xa5), 0}, {LV_COLOR_MAKE(0xbd, 0xbe, 0xbd), 255}});
+    }
+    if (gel) return draw_gel_floppy(l, x, y, 96, disk_color(parse_disk_name(d.disks[d.current]).title));
     if (d.current < 0) return frame(l, a, kBlack, kBlack);
     fill(l, x, y, 96, 96, disk_color(parse_disk_name(d.disks[d.current]).title));
     for (int i = 0; i < 10; i++) fill(l, x + 86 + i, y, 1, i, kGrey);  // cut corner
@@ -103,6 +129,15 @@ void MainScreen::draw_bar(lv_event_t *e) {
     lv_layer_t *l = lv_event_get_layer(e);
     const lv_area_t a = area_of(e);
     const int w = lv_area_get_width(&a), h = lv_area_get_height(&a);
+    if (gel) {
+        round_fill(l, {a.x1, a.y1 + 1, a.x2, a.y2}, LV_RADIUS_CIRCLE, kWhite);
+        gradient(l, {a.x1, a.y1, a.x2, a.y2 - 1}, LV_RADIUS_CIRCLE, {{LV_COLOR_MAKE(0x63, 0x65, 0x63), 0}, {LV_COLOR_MAKE(0xbd, 0xbe, 0xbd), 255}});
+        const int thick = h - 5, filled = thick + std::min(self->track_, kTracks - 1) * (w - 4 - thick) / (kTracks - 1);
+        const lv_area_t full = {a.x1 + 2, a.y1 + 2, a.x1 + 1 + filled, a.y1 + 1 + thick};
+        if (self->writing_) gradient(l, full, LV_RADIUS_CIRCLE, {{LV_COLOR_MAKE(0xe3, 0x8a, 0x7a), 0}, {LV_COLOR_MAKE(0xa5, 0x2a, 0x17), 140}, {LV_COLOR_MAKE(0xdd, 0x6a, 0x55), 255}});
+        else draw_blue(l, full, LV_RADIUS_CIRCLE);
+        return draw_gloss(l, {full.x1 + 3, full.y1, full.x2 - 3, full.y2}, LV_RADIUS_CIRCLE);
+    }
     fill(l, a.x1, a.y1, w, h, kBlue);
     const int at = std::min(self->track_, kTracks - 1) * (w - 4) / (kTracks - 1);
     fill(l, a.x1 + at, a.y1, 4, h, self->writing_ ? kRed : kWhite);
@@ -116,10 +151,25 @@ void MainScreen::draw_icon(lv_event_t *e) {
     lv_layer_t *l = lv_event_get_layer(e);
     const lv_area_t a = area_of(e);
     const int x = a.x1 + 12, y = a.y1 + 13;
+    if (gel && row->here) {
+        draw_blue(l, a, 0);
+        draw_gloss(l, a, 0);
+    } else if (gel && row->index % 2) {
+        fill(l, a.x1, a.y1, lv_area_get_width(&a), lv_area_get_height(&a), kOddRow);
+    }
     if (row->index < (int)lists.size()) return;
     const auto &entries = row->screen->view_.library.folder->entries;
     if (row->index - lists.size() >= entries.size()) return;
     const CardEntry &entry = entries[row->index - lists.size()];
+    if (gel && entry.folder) {
+        const Stop top = {LV_COLOR_MAKE(0xa9, 0xc6, 0xf5), 0}, bottom = {LV_COLOR_MAKE(0x3a, 0x62, 0xb4), 255};
+        round_fill(l, {x, y + 1, x + 10, y + 8}, 2, kDeepBlue);
+        round_fill(l, {x, y + 4, x + 23, y + 20}, 3, kDeepBlue);
+        gradient(l, {x + 1, y + 2, x + 9, y + 8}, 1, {top, top});
+        gradient(l, {x + 1, y + 5, x + 22, y + 19}, 2, {top, bottom});
+        return fill(l, x + 2, y + 8, 20, 1, LV_COLOR_MAKE(0xd8, 0xe5, 0xfb));
+    }
+    if (gel) return draw_gel_floppy(l, x - 1, y - 1, 24, disk_color(parse_disk_name(entry.name).title));
     if (entry.folder) {
         fill(l, x, y + 2, 10, 4, kBlack);
         fill(l, x, y + 5, 22, 15, kBlack);
@@ -146,7 +196,7 @@ MainScreen::~MainScreen() { lv_image_cache_drop(&cover_); }
 void MainScreen::build_drive(lv_obj_t *parent) {
     const Layout at = layout();
     if (at.list_x) {
-        box(parent, at.list_x - 2, 0, 1, page_height(), kBlack, false);
+        box(parent, at.list_x - 2, 0, 1, page_height(), gel ? kEdge : kBlack, false);
         box(parent, at.list_x - 1, 0, 1, page_height(), kWhite, false);
     }
     floppy_ = box(parent, 12, 12, Cover::kWidth, Cover::kHeight, kGrey, false);
@@ -159,7 +209,7 @@ void MainScreen::build_drive(lv_obj_t *parent) {
     activity_ = label(parent, &kFont14, LV_ALIGN_TOP_LEFT, at.note.x + kWidth - 70, at.note.y);
     lv_obj_set_width(activity_, 70);
     lv_obj_set_style_text_align(activity_, LV_TEXT_ALIGN_RIGHT, 0);
-    bar_ = box(parent, at.bar.x, at.bar.y, kWidth, 12, kBlue, false);
+    bar_ = box(parent, at.bar.x, at.bar.y, kWidth, gel ? 17 : 12, gel ? kGrey : kBlue, false);
     lv_obj_add_event_cb(bar_, draw_bar, LV_EVENT_DRAW_MAIN_END, this);
 
     set_box_ = box(parent, at.set.x, at.set.y, kWidth, 44, kGrey, false);
@@ -179,6 +229,7 @@ void MainScreen::build_drive(lv_obj_t *parent) {
         else self->calls_.insert_test_disk();
     }, this);
     button_text_ = label(button_, &kFont16, LV_ALIGN_CENTER, 0, 0);
+    set_blue(button_, true);
     more_ = button(parent, at.buttons.x + kWidth - kMoreWidth, at.buttons.y, kMoreWidth, lv_obj_get_style_height(button_, LV_PART_MAIN),
                    [](lv_event_t *e) { ((MainScreen *)lv_event_get_user_data(e))->calls_.disk_page(); }, this);
     lv_obj_add_event_cb(more_, [](lv_event_t *e) {
@@ -200,18 +251,20 @@ void MainScreen::build_list(lv_obj_t *parent) {
         const auto &folder = *self->view_.library.folder;
         self->calls_.open_folder(folder.list == LibraryView::List::kFolder ? folder.path.substr(0, folder.path.rfind('/')) : "");
     }, this);
-    lv_label_set_text(label(back_, &kFont20, LV_ALIGN_LEFT_MID, 12, 0), LV_SYMBOL_LEFT);
+    back_arrow(back_);
     lv_obj_t *settings = invisible_button(bar, list_width_ - 52, 0, 52, kBarHeight, [](lv_event_t *e) {
         ((MainScreen *)lv_event_get_user_data(e))->calls_.settings();
     }, this);
-    lv_label_set_text(label(settings, &kFont20, LV_ALIGN_CENTER, 0, 0), LV_SYMBOL_SETTINGS);
+    make_round(settings);
+    lv_label_set_text(label(settings, gel ? &kFont16 : &kFont20, LV_ALIGN_CENTER, 0, 0), LV_SYMBOL_SETTINGS);
     glass_ = invisible_button(bar, list_width_ - 96, 0, 44, kBarHeight, [](lv_event_t *e) {
         ((MainScreen *)lv_event_get_user_data(e))->calls_.search_page();
     }, this);
+    make_round(glass_);
     lv_obj_add_event_cb(glass_, draw_glass, LV_EVENT_DRAW_MAIN_END, nullptr);
 
     // Only the rows in sight exist. They move along while the list scrolls
-    list_ = box(parent, at.list_x, at.list_y + kBarHeight, list_width_, list_height_, kGrey, false);
+    list_ = box(parent, at.list_x, at.list_y + kBarHeight, list_width_, list_height_, list_color(), false);
     style_scroll_bar(list_);
     lv_obj_add_event_cb(list_, [](lv_event_t *e) {
         auto *self = (MainScreen *)lv_event_get_user_data(e);
@@ -221,7 +274,7 @@ void MainScreen::build_list(lv_obj_t *parent) {
     end_ = box(list_, 0, 0, 1, 1, kGrey, false);
     for (Row &row : rows_) {
         row.screen = this;
-        row.box = box(list_, 0, 0, list_width_ - 6, kRowHeight, kBlue, false);
+        row.box = box(list_, 0, 0, list_width_ - (gel ? 0 : 6), kRowHeight, kBlue, false);
         lv_obj_set_clickable(row.box, true);
         lv_obj_add_event_cb(row.box, draw_icon, LV_EVENT_DRAW_MAIN_END, &row);
         lv_obj_add_event_cb(row.box, [](lv_event_t *e) {
@@ -236,7 +289,7 @@ void MainScreen::build_list(lv_obj_t *parent) {
         lv_label_set_long_mode(row.name, LV_LABEL_LONG_MODE_DOTS);
         row.from = label(row.box, &kFont14, LV_ALIGN_TOP_LEFT, 44, 27);
         lv_label_set_long_mode(row.from, LV_LABEL_LONG_MODE_DOTS);
-        row.info = label(row.box, &kFont14, LV_ALIGN_RIGHT_MID, -8, 0);
+        row.info = label(row.box, &kFont14, LV_ALIGN_RIGHT_MID, gel ? -14 : -8, 0);
         lv_obj_set_hidden(row.box, true);
     }
     message_ = label(parent, &kFont16, LV_ALIGN_TOP_LEFT, at.list_x + 14, at.list_y + kBarHeight + 16);
@@ -266,8 +319,9 @@ void MainScreen::fill_row(Row &row) {
     const CardEntry &e = special ? kLists[lists_[row.index] == LibraryView::List::kRecent] : folder.entries[row.index - lists_.size()];
     // Lists from all over the card also tell the folder
     const bool with_folder = folder.list != LibraryView::List::kFolder;
-    const bool here = in_drive(e);
-    lv_obj_set_style_bg_opa(row.box, here ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    const bool here = row.here = in_drive(e);
+    lv_obj_set_style_bg_opa(row.box, here && !gel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    for (auto *o : {row.name, row.from, row.info}) lv_obj_set_style_text_color(o, here && gel ? kWhite : kBlack, 0);
     const DiskName d = e.folder ? DiskName{e.name} : parse_disk_name(e.name);
     set_text(row.name, (d.version.empty() ? d.title : d.title + " " + d.version).c_str());
     // Long names lose their end, so the number of the disk has its own place
@@ -311,8 +365,9 @@ void MainScreen::show_folder(const LibraryView::Folder *previous) {
     show(glass_, ready);
     set_text(folder_, folder.list == List::kFavorites ? "Favorites" : folder.list == List::kRecent ? "Recent disks"
                       : deep ? base(folder.path).c_str() : "SD card");
-    lv_obj_align(folder_, LV_ALIGN_LEFT_MID, deep ? 36 : 12, 0);
-    lv_obj_set_size(folder_, list_width_ - 100 - (deep ? 36 : 12), 23);
+    const int left = !deep ? 12 : gel ? kRoundWidth + 2 : 36;
+    lv_obj_align(folder_, LV_ALIGN_LEFT_MID, left, 0);
+    lv_obj_set_size(folder_, list_width_ - 100 - left, 23);
 
     // On the way up, show the folder we came from
     int at = 0;

@@ -51,6 +51,9 @@ If you have more than one, give them names under Device on the page. One called
 
 To choose another Wi-Fi, use Settings on the touch screen or Device on the page.
 
+Both can look like AmigaOS, or as if they were made of gel. This is called Style, in
+the same two places.
+
 ## Disks
 
 iGotek shows the folders of the SD card as they are. One tap inserts a disk. All

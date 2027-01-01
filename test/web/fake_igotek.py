@@ -2,7 +2,7 @@
 """Shows our web pages without a board, on http://localhost:8033 (or /setup).
 With "super-mini" as the second argument it is the board without a card, and the
 third one is what is wrong with its disk: "lost", "incomplete", "not saved" or "no memory".
-With "other" at the end, the Gotek has another firmware until 20 seconds after the update."""
+With "gel" it starts in that style, and with "other" at the end, the Gotek has another firmware until 20 seconds after the update."""
 import http.server, json, pathlib, struct, sys, time, urllib.parse, zlib
 web = pathlib.Path(__file__).parents[2] / 'components/network/web'
 F = lambda n: {'name': n, 'folder': True, 'size': 0}
@@ -13,6 +13,7 @@ drive = {'disks': [], 'current': -1, 'from_card': False, 'folder': '', 'insertin
 favorites, recent, searches = [], [], 0
 network = {'device': '', 'mode': 'connected', 'name': 'HomeNet', 'address': '192.168.1.50', 'host': 'igotek-7f3a', 'error': ''}
 joined = 0
+style = 'gel' if 'gel' in sys.argv else 'amiga'
 options = dict(l.split(' = ', 1) for l in '''interface = jc
 host = unspecified
 pin02 = auto
@@ -76,7 +77,7 @@ def full_state():
     live = drive['current'] >= 0
     if network['mode'] == 'setup' and joined and time.time() - joined > 2:
         network.update({'mode': 'connected'} if network['name'] == 'HomeNet' else {'error': 'The password is wrong.'})
-    return {'version': versions['igotek'], 'board': 'jc3248', 'screen': True, 'uptime': 600, 'card': 'ready', 'usb': live, 'cover': drive['current'] + 1 if drive['folder'] == '/Games' else 0, 'drive': drive, 'network': network,
+    return {'version': versions['igotek'], 'board': 'jc3248', 'screen': True, 'style': style, 'uptime': 600, 'card': 'ready', 'usb': live, 'cover': drive['current'] + 1 if drive['folder'] == '/Games' else 0, 'drive': drive, 'network': network,
             'gotek': {'connected': live and time.time() > away, 'version': versions['gotek'], 'track': int(time.time()) % 80, 'side': 0, 'selected': True,
                       'writing': False, 'ejected': False, 'error': 0, 'uptime': 300, 'reset': 'power', 'settings': options},
             'update': update_state()}
@@ -95,7 +96,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path = urllib.parse.parse_qs(url.query).get('path', [''])[0]
         if url.path in ('/', '/setup'):
             if url.path == '/setup': network.update(mode='setup', name='', error='')
-            self.out((web / ('setup.html' if url.path == '/setup' else 'index.html')).read_text(), kind='text/html; charset=utf-8')
+            self.out((web / ('setup.html' if url.path == '/setup' else 'index.html')).read_text()
+                     .replace('<html lang="en"', '<html lang="en" class="gel"' if style == 'gel' else '<html lang="en"', 1), kind='text/html; charset=utf-8')
         elif url.path == '/api/v1/state': self.out(state())
         elif url.path == '/api/v1/folder': self.out({'entries': card[path]}) if path in card else self.out('This folder cannot be read', 404)
         elif url.path in ('/api/v1/favorites', '/api/v1/recent'):
@@ -116,7 +118,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.out({'networks': [{'name': 'HomeNet', 'signal': -50, 'open': False}, {'name': 'Cafe', 'signal': -80, 'open': True}]})
         else: self.out('', 404)
     def do_POST(self):
-        global joined, away, update_ends, saved_at
+        global joined, away, update_ends, saved_at, style
         body, length = b'', int(self.headers.get('Content-Length', 0))
         while len(body) < length:            # as slowly as the real one
             body += self.rfile.read(min(16384, length - len(body)))
@@ -165,6 +167,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             host = '-'.join(''.join(c if c.isascii() and c.isalnum() else ' ' for c in data['name'].lower()).split())
             if data['name'] and not host: return self.out('The name needs letters from A to Z, or digits', 409)
             network.update(device=data['name'], host=host or 'igotek-7f3a')
+        elif what == 'style': style = data['style']
         elif what == 'touch': print(data['touches'], flush=True)
         elif what == 'eject': drive.update(disks=[], current=-1, from_card=False, folder='')
         elif what == 'network': joined, _ = time.time(), network.update(name=data['name'], error='')

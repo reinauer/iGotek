@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "igotek/disk_screen.h"
+#include "igotek/look.h"
 #include "igotek/main_screen.h"
 #include "igotek/settings_screen.h"
 #include "igotek/setup_screen.h"
@@ -32,6 +33,7 @@ static void save(const std::string &path) {
 
 int main(int argc, char **argv) {
     const std::string out = argc > 1 ? argv[1] : ".";
+    gel = argc > 2 && std::string(argv[2]) == "gel";
     lv_init();
     lv_display_t *d = lv_display_create(480, 320);
     lv_display_set_color_format(d, LV_COLOR_FORMAT_RGB565);
@@ -59,6 +61,7 @@ int main(int argc, char **argv) {
     const SettingsCalls settings_calls = {
         .set_up_wifi = [&] { calls += "wifi;"; },
         .turn = [&] { calls += "turn;"; },
+        .set_gel = [&](bool on) { calls += on ? "gel;" : "amiga;"; },
         .update = [&](SettingsCalls::Update u) { calls += "update " + std::to_string((int)u) + ";"; },
         .install_mode = [&] { calls += "install;"; },
         .change_gotek = [&](const GotekSettings &s) { for (const auto &[n, v] : s) calls += n + "=" + v + ";"; },
@@ -207,7 +210,7 @@ int main(int argc, char **argv) {
                          {"step-volume", "1"}, {"write-protect", "no"}};
     settings_screen.update(v);
     save(out + "/settings.ppm");
-    CHECK(tap(410, 78) == "wifi;" && tap(410, 138) == "gotek;" && tap(410, 198) == "turn;" && tap(410, 258) == "update 0;");
+    CHECK(tap(410, 78) == "wifi;" && tap(410, 138) == "gotek;" && tap(410, 198) == "turn;" && tap(410, 258) == (gel ? "amiga;" : "gel;"));
     v.update.version = "a1b2c3d", v.update.gotek_version = "7654321";
     settings_screen.update(v);
     swipe(300, 60);
@@ -329,7 +332,7 @@ int main(int argc, char **argv) {
         se.update(v);
         lv_screen_load(pages[1]);
         save(out + "/upright_settings.ppm");
-        CHECK(tap(250, 78) == "wifi;" && tap(250, 390) == "install;");
+        CHECK(tap(250, 78) == "wifi;" && tap(250, 438) == "install;");
         GotekScreen go(pages[2], settings_calls.change_gotek, [] {});
         go.update(v);
         lv_screen_load(pages[2]);
@@ -358,5 +361,5 @@ int main(int argc, char **argv) {
         for (auto *p : pages) lv_obj_delete(p);
         run();
     }
-    std::puts("screens: all tests passed");
+    std::printf("screens, %s: all tests passed\n", gel ? "gel" : "AmigaOS");
 }

@@ -8,3 +8,4 @@
 #define LV_BUILD_EXAMPLES 0
 #define LV_BUILD_DEMOS 0
 #define LV_USE_QRCODE 1
+#define LV_GRADIENT_MAX_STOPS 4

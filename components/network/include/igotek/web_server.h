@@ -15,6 +15,7 @@ struct WebCalls {
     // Does something in the task that owns card and library, and waits for it
     std::function<void(const std::function<void()> &)> run;
     std::function<void()> prepare_restart;     // in that task
+    std::function<void(bool)> set_gel;
     Library &library;
     Card &card;
     DiskService &disks;

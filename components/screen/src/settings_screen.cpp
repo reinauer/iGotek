@@ -12,7 +12,7 @@ namespace {
 constexpr int kRowHeight = 60, kButtonWidth = 104, kButtonHeight = 44;
 
 lv_obj_t *scrolling_part(lv_obj_t *page) {
-    lv_obj_t *o = box(page, 0, kBarHeight, page_width(), page_height() - kBarHeight, kGrey, false);
+    lv_obj_t *o = box(page, 0, kBarHeight, page_width(), page_height() - kBarHeight, list_color(), false);
     style_scroll_bar(o);
     return o;
 }
@@ -32,6 +32,7 @@ SettingsScreen::Row SettingsScreen::add_row(lv_obj_t *parent, const char *name, 
     lv_label_set_text(r.name, name);
     r.button = text_button(r.box, page_width() - kButtonWidth - 16, 8, kButtonWidth, kButtonHeight, button_text, clicked, this);
     r.text = lv_obj_get_child(r.button, 0);
+    add_line(r.box);
     return r;
 }
 
@@ -50,6 +51,9 @@ SettingsScreen::SettingsScreen(lv_obj_t *page, const std::string &version, Setti
     set_text(add_row(list, "Picture", "Turn", [](lv_event_t *e) {
         ((SettingsScreen *)lv_event_get_user_data(e))->calls_.turn();
     }).info, "Upright or lying");
+    set_text(add_row(list, "Style", "Change", [](lv_event_t *e) {
+        ((SettingsScreen *)lv_event_get_user_data(e))->calls_.set_gel(!gel);
+    }).info, gel ? "Gel" : "AmigaOS");
     igotek_ = add_row(list, ("iGotek " + version_).c_str(), "Look", [](lv_event_t *e) {
         auto *self = (SettingsScreen *)lv_event_get_user_data(e);
         self->calls_.update(self->newer_ ? SettingsCalls::Update::kIgotek : SettingsCalls::Update::kCheck);
@@ -57,6 +61,7 @@ SettingsScreen::SettingsScreen(lv_obj_t *page, const std::string &version, Setti
     gotek_update_ = add_row(list, "", "Install", [](lv_event_t *e) {
         ((SettingsScreen *)lv_event_get_user_data(e))->calls_.update(SettingsCalls::Update::kGotek);
     });
+    set_blue(gotek_update_.button, true);
     const Row install = add_row(list, "Install mode", "Enter", [](lv_event_t *e) {
         auto *self = (SettingsScreen *)lv_event_get_user_data(e);
         // Stays visible while the software is not running
@@ -94,6 +99,7 @@ void SettingsScreen::update(const View &v) {
                            : newer_ ? (u.version + " is available").c_str()
                            : !u.error.empty() ? u.error.c_str() : u.version.empty() ? "" : "Up to date");
     set_text(igotek_.text, newer_ ? "Install" : "Look");
+    set_blue(igotek_.button, newer_);
     show(igotek_.button, !busy && n.mode == Mode::kConnected);
     show(gotek_update_.box, newer_gotek && !busy);
     set_text(gotek_update_.name, ("FlashFloppy " + u.gotek_version).c_str());
@@ -131,7 +137,7 @@ GotekScreen::GotekScreen(lv_obj_t *page, std::function<void(const GotekSettings 
         self->show_values();
         self->back_();
     }, this);
-    save_ = text_button(bar, page_width() - 96, 0, 96, kBarHeight, "Save", [](lv_event_t *e) {
+    save_ = text_button(bar, page_width() - 96, gel ? 5 : 0, gel ? 90 : 96, gel ? 34 : kBarHeight, "Save", [](lv_event_t *e) {
         auto *self = (GotekScreen *)lv_event_get_user_data(e);
         const GotekSettings changes(self->changes_.begin(), self->changes_.end());
         // Shown until the Gotek tells what it made of it
@@ -141,6 +147,8 @@ GotekScreen::GotekScreen(lv_obj_t *page, std::function<void(const GotekSettings 
         self->show_values();
         self->change_(changes);
     }, this);
+    lv_obj_set_ext_click_area(save_, 6);
+    set_blue(save_, true);
     list_ = scrolling_part(page);
     static constexpr const char *kNames[] = {"Display", "Turned by 180°", "Brightness", "Display off after", "Head sound", "Write-protect"};
     static_assert(std::size(kNames) == kItems);
@@ -160,6 +168,7 @@ GotekScreen::GotekScreen(lv_obj_t *page, std::function<void(const GotekSettings 
         r.value = label(r.box, &kFont14, LV_ALIGN_LEFT_MID, width - 136, 0);
         lv_obj_set_width(r.value, 80);
         lv_obj_set_style_text_align(r.value, LV_TEXT_ALIGN_CENTER, 0);
+        add_line(r.box);
     }
     note_ = label(list_, &kFont14, LV_ALIGN_TOP_LEFT, 16, 4 + kItems * 52 + 8);
     lv_obj_set_width(note_, width - 32);
