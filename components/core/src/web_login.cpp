@@ -48,19 +48,26 @@ bool same(const std::string &a, const std::string &b) {
 
 }  // namespace
 
-const char *WebLogin::problem(const std::string &password) {
+const char *WebLogin::problem(const std::string &user, const std::string &password) {
+    const auto other = [](char c) { return c < ' ' || c > '~'; };
+    if (user.empty() || user.size() > kLongestUser) return "The user name needs 1 to 32 characters";
+    if (std::any_of(user.begin(), user.end(), other) || user.find_first_of(":\"\\") != std::string::npos || user.front() == ' ' || user.back() == ' ')
+        return "The user name can have letters from A to Z, digits and most signs, but no accents, quotes or colons";
     if (password.size() < kShortest) return "The password needs at least 8 characters";
     if (password.size() > kLongest) return "The password can have 64 characters at most";
-    if (std::any_of(password.begin(), password.end(), [](char c) { return c < ' ' || c > '~'; }))
-        return "Only letters from A to Z, digits and signs, without accents";
+    if (std::any_of(password.begin(), password.end(), other)) return "The password can have letters from A to Z, digits and signs, but no accents";
     return nullptr;
 }
 
-std::string WebLogin::key(const std::string &password) const { return md5_(std::string(kUser) + ":" + kRealm + ":" + password); }
+std::string WebLogin::key(const std::string &user, const std::string &password) const {
+    return user + ":" + md5_(user + ":" + kRealm + ":" + password);
+}
 
 void WebLogin::set_key(const std::string &key) {
     std::lock_guard lock(mutex_);
-    key_ = key;
+    const size_t colon = key.rfind(':');
+    user_ = colon == std::string::npos ? kUser : key.substr(0, colon);
+    key_ = key.substr(colon + 1);      // all of it without a colon
     numbers_.clear();
 }
 
@@ -69,12 +76,17 @@ bool WebLogin::needed() const {
     return !key_.empty();
 }
 
+std::string WebLogin::user() const {
+    std::lock_guard lock(mutex_);
+    return user_;
+}
+
 WebLogin::Answer WebLogin::check(const std::string &method, const std::string &uri, const std::string &header) {
     std::lock_guard lock(mutex_);
     if (key_.empty()) return Answer::kYes;
     auto f = fields(header);
     const std::string &count = f["nc"];
-    if (f["qop"] != "auth" || f["uri"] != uri || count.size() != 8 ||
+    if (f["username"] != user_ || f["qop"] != "auth" || f["uri"] != uri || count.size() != 8 ||
         !std::all_of(count.begin(), count.end(), [](unsigned char c) { return std::isxdigit(c); })) return Answer::kNo;
     const std::string right = md5_(key_ + ":" + f["nonce"] + ":" + count + ":" + f["cnonce"] + ":auth:" + md5_(method + ":" + uri));
     if (!same(right, f["response"])) return Answer::kNo;

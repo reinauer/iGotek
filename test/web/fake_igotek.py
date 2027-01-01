@@ -52,7 +52,7 @@ def letters(rows):
 network = {'device': '', 'mode': 'connected', 'name': 'HomeNet', 'address': '192.168.1.50', 'host': 'igotek-7f3a', 'error': ''}
 joined = 0
 style = 'gel' if 'gel' in sys.argv else 'amiga'
-password = ''
+password, user = '', 'igotek'
 options = dict(l.split(' = ', 1) for l in '''interface = jc
 host = unspecified
 pin02 = auto
@@ -116,7 +116,7 @@ def full_state():
     live = drive['current'] >= 0
     if network['mode'] == 'setup' and joined and time.time() - joined > 2:
         network.update({'mode': 'connected'} if network['name'] == 'HomeNet' else {'error': 'The password is wrong.'})
-    return {'version': versions['igotek'], 'board': 'jc3248', 'screen': True, 'style': style, 'password': bool(password), 'uptime': 600, 'card': 'ready', 'usb': live, 'cover': drive['current'] + 1 if drive['folder'] == '/Games' else 0, 'drive': drive, 'network': network,
+    return {'version': versions['igotek'], 'board': 'jc3248', 'screen': True, 'style': style, 'password': bool(password), 'user': user, 'uptime': 600, 'card': 'ready', 'usb': live, 'cover': drive['current'] + 1 if drive['folder'] == '/Games' else 0, 'drive': drive, 'network': network,
             'gotek': {'connected': live and time.time() > away, 'version': versions['gotek'], 'chip': 'AT32F415', 'track': int(time.time()) % 80, 'side': 0, 'selected': True,
                       'writing': False, 'ejected': False, 'error': 0, 'uptime': 300, 'reset': 'power', 'settings': options},
             'update': update_state()}
@@ -164,7 +164,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.out({'networks': [{'name': 'HomeNet', 'signal': -50, 'open': False}, {'name': 'Cafe', 'signal': -80, 'open': True}]})
         else: self.out('', 404)
     def do_POST(self):
-        global joined, away, update_ends, saved_at, style, password
+        global joined, away, update_ends, saved_at, style, password, user
         body, length = b'', int(self.headers.get('Content-Length', 0))
         while len(body) < length:            # as slowly as the real one
             body += self.rfile.read(min(16384, length - len(body)))
@@ -216,7 +216,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif what == 'style': style = data['style']
         elif what == 'password':      # It does not ask for it
             if 0 < len(data['password']) < 8: return self.out('The password needs at least 8 characters', 400)
-            password = data['password']
+            password, user = data['password'], data['password'] and data.get('user') or 'igotek'
         elif what == 'touch': print(data['touches'], flush=True)
         elif what == 'eject': drive.update(disks=[], current=-1, from_card=False, folder='', path='')
         elif what == 'network': joined, _ = time.time(), network.update(name=data['name'], error='')

@@ -57,11 +57,13 @@ int main() {
     WebLogin login(md5, [] { return "number" + std::to_string(made++); });
     const std::string state = "/api/v1/state", word = "secret, \"12\"";
     CHECK(!login.needed() && login.check("GET", state, "") == Answer::kYes);
-    CHECK(WebLogin::problem("1234567") && !WebLogin::problem("12345678") && WebLogin::problem(std::string(65, 'x')) && !WebLogin::problem(std::string(64, 'x')));
-    CHECK(WebLogin::problem("p\xc3\xa4ssword") && WebLogin::problem("pass\nword"));
-    CHECK(login.key(word).find("secret") == std::string::npos);
-    login.set_key(login.key(word));
-    CHECK(login.needed());
+    CHECK(WebLogin::problem("igotek", "1234567") && !WebLogin::problem("igotek", "12345678") && WebLogin::problem("igotek", std::string(65, 'x')) && !WebLogin::problem("igotek", std::string(64, 'x')));
+    CHECK(WebLogin::problem("igotek", "p\xc3\xa4ssword") && WebLogin::problem("igotek", "pass\nword"));
+    for (const char *bad : {"", "a:b", "a\"b", "a\\b", " a", "a ", "J\xc3\xb6rg"}) CHECK(WebLogin::problem(bad, "12345678"));
+    CHECK(!WebLogin::problem("Amiga Fan", "12345678") && !WebLogin::problem(std::string(32, 'x'), "12345678") && WebLogin::problem(std::string(33, 'x'), "12345678"));
+    CHECK(login.key("igotek", word).find("secret") == std::string::npos && login.user() == "igotek");
+    login.set_key(login.key("igotek", word));
+    CHECK(login.needed() && login.user() == "igotek");
     for (const char *bad : {"", "Digest", "Digest ", "Digest x", "Digest nonce=\"", "Digest =,=,", "Basic aWdvdGVrOnNlY3JldA==", "Digest qop=auth, nc=zzzzzzzz", "Digest qop=auth, qop=auth"})
         CHECK(login.check("GET", state, bad) == Answer::kNo);
 
@@ -91,8 +93,15 @@ int main() {
     for (int i = 0; i < 100; i++) CHECK(check(1, nonce_of(login.challenge(Answer::kNo))) == Answer::kYes);
 
     const std::string last = nonce_of(login.challenge(Answer::kNo));
-    login.set_key(login.key("another password"));
+    login.set_key(login.key("igotek", "another password"));
     CHECK(check(1, last) == Answer::kNo);
+
+    login.set_key(login.key("Amiga Fan", word));
+    CHECK(login.user() == "Amiga Fan");
+    const std::string fresh = nonce_of(login.challenge(Answer::kNo));
+    CHECK(login.check("GET", state, header(word, fresh, 1, "GET", state, "Amiga Fan")) == Answer::kYes);
+    CHECK(login.check("GET", state, header(word, fresh, 2, "GET", state, "amiga fan")) == Answer::kNo);
+    CHECK(login.check("GET", state, header(word, fresh, 2, "GET", state)) == Answer::kNo);
     login.set_key("");
-    CHECK(!login.needed() && login.check("POST", state, "") == Answer::kYes);
+    CHECK(!login.needed() && login.user() == "igotek" && login.check("POST", state, "") == Answer::kYes);
 }

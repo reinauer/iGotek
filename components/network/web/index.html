@@ -62,7 +62,7 @@ pre { min-height: 200px; max-height: 70vh; margin: 0; overflow: auto; padding: 1
 #picture { display: block; max-width: 100%; height: auto; border: 1px solid #000; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none }
 .option { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 48px; max-width: 640px }
 .option > span { flex: 1 1 220px }
-select, #name, #password, .option input:not([type=checkbox]) { flex: 0 1 280px; width: 280px; min-height: 40px; padding: 0 10px; border: 0; border-radius: 0; background: #fff; color: #000; font: inherit; box-shadow: inset 1px 1px #000, inset -1px -1px #fff }
+select, #device form input, .option input:not([type=checkbox]) { flex: 0 1 280px; width: 280px; min-height: 40px; padding: 0 10px; border: 0; border-radius: 0; background: #fff; color: #000; font: inherit; box-shadow: inset 1px 1px #000, inset -1px -1px #fff }
 .option input[type=range] { padding: 0; background: none; box-shadow: none; accent-color: #23418c }
 input[type=checkbox] { width: 24px; height: 24px; margin: 0; accent-color: #23418c }
 .option :disabled { opacity: .5 }
@@ -71,7 +71,7 @@ summary { min-height: 44px; margin-top: 20px; font-size: 18px; font-weight: 600;
 .pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 24px 48px; max-width: 1100px }
 .pair h3:first-child { margin-top: 0 }
 #device .views { margin-bottom: 20px }
-#device #name, #device #password { flex: 1 1 180px; width: 0; max-width: 280px }
+#device form input { flex: 1 1 180px; width: 0; max-width: 280px }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px }
 #save-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 24px }
 #progress { position: sticky; bottom: 0; padding: 14px max(5vw, 16px) 26px; background: #aaa; border-top: 1px solid #000; box-shadow: inset 0 1px #fff; font-weight: 600 }
@@ -118,7 +118,7 @@ summary { min-height: 44px; margin-top: 20px; font-size: 18px; font-weight: 600;
 .gel .row:hover { background: #d5e1f5 }
 .gel .icon { width: 26px; height: 26px; border-color: #0009; border-radius: 4px; background: linear-gradient(#fff9, #fff0) 0 0/100% 45% no-repeat, linear-gradient(90deg, #f4f4f4, #b9bec8, #eef0f3) 50% 0/12px 8px no-repeat, linear-gradient(#fbfbfa, #fbfbfa) 50% 100%/16px 12px no-repeat, linear-gradient(#fff3, #0004), var(--c) }
 .gel .folder { height: 19px; border-color: #14275a; background: linear-gradient(#a9c6f5, #3a62b4) }
-.gel #search, .gel #name, .gel #password, .gel .option input:not([type=checkbox], [type=range]), .gel select { border: 1px solid #6b7690; border-radius: 22px; padding: 0 16px; background-color: #fff; color: #10182a; box-shadow: var(--paper) }
+.gel #search, .gel #device form input, .gel .option input:not([type=checkbox], [type=range]), .gel select { border: 1px solid #6b7690; border-radius: 22px; padding: 0 16px; background-color: #fff; color: #10182a; box-shadow: var(--paper) }
 .gel select { appearance: none; padding-right: 48px; border-color: #6e6e6e; font-weight: 600; text-overflow: ellipsis; box-shadow: 0 1px 2px #0005;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 38 40' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 17l5-5 5 5M14 23l5 5 5-5'/%3E%3C/svg%3E") 100% 0/38px 100% no-repeat, linear-gradient(#fff6, #fff1) 100% 0/38px 46% no-repeat, linear-gradient(#426ab6, #23418c 55%, #4f7bcb) 100% 0/38px 100% no-repeat, var(--gray) }
 .gel input[type=checkbox] { appearance: none; position: relative; width: 62px; height: 32px; border: 1px solid #55607a; border-radius: 16px; background: linear-gradient(#8a8a8a, #cfcfcf); box-shadow: inset 0 2px 4px #0007; cursor: pointer }
@@ -191,7 +191,12 @@ summary { min-height: 44px; margin-top: 20px; font-size: 18px; font-weight: 600;
       </div>
       <div>
         <h3>Password</h3>
-        <form id="locking" class="actions"><input id="password" maxlength="64" aria-label="New password" placeholder="New password" autocomplete="off" autocapitalize="off" spellcheck="false"><button>Save</button><button id="unlock" type="button">Remove</button></form>
+        <form id="locking">
+          <div class="actions"><input id="user" maxlength="32" aria-label="User name" placeholder="User name" autocomplete="username" autocapitalize="off" spellcheck="false"></div>
+          <div class="actions"><input id="password" type="password" maxlength="64" aria-label="New password" placeholder="New password" autocomplete="new-password"><button id="reveal" type="button" aria-pressed="false">Show</button></div>
+          <div class="actions"><input id="repeat" type="password" maxlength="64" aria-label="Repeat the password" placeholder="Repeat the password" autocomplete="new-password"></div>
+          <div class="actions"><button>Save</button><button id="unlock" type="button">Remove</button></div>
+        </form>
         <p id="password-text"></p>
       </div>
       <div>
@@ -795,7 +800,8 @@ async function about() {
   $('name').value = s.network.device
   $('name').placeholder = s.network.host
   $('unlock').hidden = !s.password
-  $('password-text').textContent = s.password ? 'Only those who know it can use this page. The user name is igotek. If you forget the password, hold the button BOOT on the board for five seconds' + (s.board === 'super-mini' ? '.' : ', or put an empty file called remove-password on the SD card.') :
+  $('user').value = s.user
+  $('password-text').textContent = s.password ? 'Only those who know it can use this page. If you forget the name or the password, hold the button BOOT on the board for five seconds' + (s.board === 'super-mini' ? '.' : ', or put an empty file called remove-password on the SD card.') :
     'Everybody in your Wi-Fi can use this page, unless you set a password.'
   $('about').textContent = ''
   for (const [k, v] of Object.entries(rows)) {
@@ -822,16 +828,29 @@ $('naming').onsubmit = e => {
   })
 }
 
+function reveal(on) {
+  for (const i of ['password', 'repeat']) $(i).type = on ? 'text' : 'password'
+  $('reveal').textContent = on ? 'Hide' : 'Show'
+  $('reveal').setAttribute('aria-pressed', on)
+}
+$('reveal').onclick = () => reveal($('password').type === 'password')
 async function lock(password) {
-  const s = await post('password', {password})
-  $('password').value = ''
+  const s = await post('password', {user: $('user').value.trim(), password})
+  $('password').value = $('repeat').value = ''
+  reveal(false)
   if (!password) { note('The password is removed.'); show(s); return about() }
-  note('Saved. Now your browser asks for it. The user name is igotek.', true)
+  note(`Saved. Now your browser asks for it. The user name is ${s.user}`, true)
   locked = true
   await new Promise(r => setTimeout(r, 4000))
   location.reload()
 }
-$('locking').onsubmit = e => { e.preventDefault(); if ($('password').value) act(() => lock($('password').value)) }
+$('locking').onsubmit = e => {
+  e.preventDefault()
+  const password = $('password').value
+  if (!password) return note('Enter a new password first.')
+  if (password !== $('repeat').value) return note('The two passwords are not the same.')
+  act(() => lock(password))
+}
 $('unlock').onclick = () => act(() => lock(''))
 
 function showUpdates(s) {

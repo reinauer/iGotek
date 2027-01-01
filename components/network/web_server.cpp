@@ -118,7 +118,7 @@ bool logged_in(httpd_req_t *r) {
     const std::string challenge = login.challenge(answer);
     httpd_resp_set_hdr(r, "WWW-Authenticate", challenge.c_str());
     httpd_resp_set_type(r, "text/plain; charset=utf-8");
-    fail(r, "401 Unauthorized", "iGotek has a password. The user name is igotek");
+    fail(r, "401 Unauthorized", "iGotek needs the user name and the password");
     return false;
 }
 
@@ -193,6 +193,7 @@ Json state_json() {
     add(j.get(), "screen", (bool)web->read_screen);
     add(j.get(), "style", v.gel ? "gel" : "amiga");
     add(j.get(), "password", login.needed());
+    add(j.get(), "user", login.user());
     add(j.get(), "uptime", (double)(esp_timer_get_time() / 1000000));
     add(j.get(), "reset_reason", (double)esp_reset_reason());
     add(j.get(), "free_memory", (double)esp_get_free_internal_heap_size());
@@ -684,13 +685,13 @@ esp_err_t post_style(httpd_req_t *r) {
     return send(r, state_json());
 }
 
-// {"password": "..."}, or an empty one for none
+// {"user": "...", "password": "..."}, or an empty password for none
 esp_err_t post_password(httpd_req_t *r) {
     const Json json = body(r);
     if (!cJSON_IsString(cJSON_GetObjectItemCaseSensitive(json.get(), "password"))) return fail(r, "400 Bad Request", "No password");
-    const std::string password = field(json, "password");
-    if (const char *problem = password.empty() ? nullptr : WebLogin::problem(password)) return fail(r, "400 Bad Request", problem);
-    const std::string key = password.empty() ? "" : login.key(password);
+    const std::string password = field(json, "password"), name = field(json, "user"), user = name.empty() ? WebLogin::kUser : name;
+    if (const char *problem = password.empty() ? nullptr : WebLogin::problem(user, password)) return fail(r, "400 Bad Request", problem);
+    const std::string key = password.empty() ? "" : login.key(user, password);
     web->run([&] { web->save_login_key(key); });
     login.set_key(key);
     ESP_LOGI(kTag, "The web page has %s password now", key.empty() ? "no" : "a");
