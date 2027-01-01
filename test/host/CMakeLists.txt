@@ -32,13 +32,13 @@ target_include_directories(miniz_host SYSTEM PUBLIC ${miniz_SOURCE_DIR})
 set(CORE ../../components/core)
 add_library(core STATIC ${CORE}/src/amiga_disk.cpp ${CORE}/src/cover_names.cpp ${CORE}/src/disk_service.cpp
     ${CORE}/src/gotek_link.cpp ${CORE}/src/host_name.cpp ${CORE}/src/kept_disk.cpp ${CORE}/src/library.cpp ${CORE}/src/listing.cpp ${CORE}/src/picture.cpp ${CORE}/src/protected_image.cpp
-    ${CORE}/src/virtual_volume.cpp ${CORE}/src/zip.cpp)
+    ${CORE}/src/virtual_volume.cpp ${CORE}/src/web_login.cpp ${CORE}/src/zip.cpp)
 target_include_directories(core PUBLIC ${CORE}/include)
 target_link_libraries(core PUBLIC miniz_host)
 target_compile_options(core PRIVATE -O1 -Wall -Wextra -Werror -fsanitize=address,undefined)
 
 enable_testing()
-foreach(name virtual_volume disk_service library covers kept_disk host_name)
+foreach(name virtual_volume disk_service library covers kept_disk host_name web_login)
     add_executable(test_${name} test_${name}.cpp)
     target_link_libraries(test_${name} core ff_fatfs)
     target_compile_options(test_${name} PRIVATE -Wall -Wextra -fsanitize=address,undefined)

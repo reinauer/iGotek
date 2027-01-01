@@ -3,6 +3,6 @@ idf_component_register(
     INCLUDE_DIRS "include"
     EMBED_TXTFILES "web/index.html" "web/setup.html"
     REQUIRES core gotek_update online_update
-    PRIV_REQUIRES esp_event esp_http_server esp_netif esp_timer esp_wifi json lwip mdns nvs_flash)
+    PRIV_REQUIRES esp_event esp_http_server esp_netif esp_rom esp_timer esp_wifi json lwip mdns nvs_flash)
 # See log_buffer.cpp
 target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=esp_panic_handler")

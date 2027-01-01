@@ -4,6 +4,7 @@
 #include <cstring>
 #include <functional>
 
+#include "driver/gpio.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -138,6 +139,24 @@ void save(const char *key, const std::string &value) {
     if (nvs_set_str(nvs, key, value.c_str()) != ESP_OK || nvs_commit(nvs) != ESP_OK)
         ESP_LOGE(kTag, "Cannot save %s", key);
     nvs_close(nvs);
+}
+
+// For those who forgot the password of the web page: hold the button BOOT for five seconds,
+// or put a file with this name on the card. Once a second
+void look_for_forgotten_password(igotek::Card &card, bool card_ready) {
+    static int held;
+    static bool looked;                // at this card
+    if (!igotek::web_has_password()) {
+        looked = false;
+        return;
+    }
+    held = gpio_get_level(GPIO_NUM_0) ? 0 : held + 1;
+    bool found = held >= 5;
+    if (card_ready && !looked)
+        for (const char *name : {"/remove-password", "/remove-password.txt"})      // Windows hides the .txt
+            if (card.exists(name)) found = true, card.remove(name);
+    looked = card_ready;
+    if (found) igotek::remove_web_password();
 }
 
 // Things that take too long for the screen are done by the main task
@@ -281,7 +300,8 @@ extern "C" void app_main() {
 #endif
 
     igotek::start_wifi({load, save}, kSetupPassword);
-    igotek::start_web_server({BOARD, esp_app_get_description()->version, view, do_now, prepare_restart, set_gel, library, card, disks, gotek_update,
+    igotek::start_web_server({BOARD, esp_app_get_description()->version, view, do_now, prepare_restart, set_gel,
+        load("web_password"), [](const std::string &key) { save("web_password", key); }, library, card, disks, gotek_update,
 #if CONFIG_IGOTEK_SD_CARD
         nullptr,
 #else
@@ -299,6 +319,9 @@ extern "C" void app_main() {
 #if CONFIG_IGOTEK_SD_CARD
     igotek::start_covers({view, do_now, card});
 #endif
+
+    gpio_set_pull_mode(GPIO_NUM_0, GPIO_PULLUP_ONLY);
+    gpio_set_direction(GPIO_NUM_0, GPIO_MODE_INPUT);
 
     // After an update, the old version comes back if we do not get this far
     bool confirmed = false;
@@ -339,6 +362,7 @@ extern "C" void app_main() {
         if (xTaskGetTickCount() - last_check >= pdMS_TO_TICKS(1000)) {
             library.check_card();
             usb.every_second();
+            look_for_forgotten_password(card, library.view().card == igotek::Card::State::kReady);
             last_check = xTaskGetTickCount();
             if (!confirmed && last_check >= pdMS_TO_TICKS(20000)) {
                 esp_ota_mark_app_valid_cancel_rollback();

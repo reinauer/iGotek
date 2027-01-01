@@ -43,8 +43,14 @@ Wi-Fi. If it does not open, go to <http://192.168.4.1>.
 After that, iGotek is at `http://igotek-xxxx.local`, with the same four
 characters. There you can insert disks, add new ones to the SD card, install
 updates and read the messages. Under Gotek are the settings of the Gotek itself,
-such as the type of its display. Everybody in your Wi-Fi can do so: there is no
-password.
+such as the type of its display.
+
+Everybody in your Wi-Fi can do so, unless you set a password under Device. Then the
+browser asks for it, and the user name is `igotek`. The touch
+screen does not need it. If you forget it, hold the button BOOT on the board for five
+seconds while iGotek is running, or put an empty file called `remove-password` on the
+SD card. This is for the people in your own Wi-Fi: the connection is not encrypted, so
+do not make iGotek reachable from the internet.
 
 If you have more than one, give them names under Device on the page. One called
 "Amiga 4000" is then at `http://amiga-4000.local`.

@@ -177,6 +177,9 @@ summary { min-height: 44px; margin-top: 20px; font-size: 18px; font-weight: 600;
   <div class="actions"><button id="update-igotek" hidden></button><button id="update-gotek" hidden></button><button id="other-gotek" hidden>Put our FlashFloppy on the Gotek</button><button id="look">Look for updates</button>
     <label class="button">Install from a file<input id="update" type="file" accept=".bin"></label></div>
   <label class="option"><span>Experimental builds: newer than the release, but hardly tested</span><input id="test-versions" type="checkbox"></label>
+  <h3>Password</h3>
+  <p id="password-text"></p>
+  <form id="locking" class="actions"><input id="password" maxlength="64" aria-label="New password" placeholder="New password" autocomplete="off" autocapitalize="off" spellcheck="false"><button>Save</button><button id="unlock" type="button">Remove</button></form>
   <h3>Wi-Fi</h3>
   <p>Opens iGotek's own network, so that you can choose another Wi-Fi.</p>
   <button id="setup">Set up Wi-Fi</button>
@@ -189,7 +192,7 @@ summary { min-height: 44px; margin-top: 20px; font-size: 18px; font-weight: 600;
 <script>
 const $ = id => document.getElementById(id)
 const api = '/api/v1/'
-let state, folder = '', busy = false, noteTimer
+let state, folder = '', busy = false, locked = false, noteTimer
 let view = 'card'             // or favorites, recent, search
 let game = '', all = false    // of the folder: only this one, and each of its files
 
@@ -226,6 +229,8 @@ const send = (what, file, text) => new Promise((done, failed) => {
 })
 async function call(what, body, headers) {
   const r = await fetch(api + what, body === undefined ? {} : {method: 'POST', headers: {'X-iGotek': '1', ...headers}, body})
+  // The browser has asked for the password, but got none. Or it would ask every second
+  if (r.status === 401) { locked = true; note('iGotek needs its password. Load this page again to enter it.', true) }
   if (!r.ok) throw Error(await r.text())
   return r
 }
@@ -757,6 +762,9 @@ async function about() {
   showUpdates(s)
   $('name').value = s.network.device
   $('name').placeholder = s.network.host
+  $('unlock').hidden = !s.password
+  $('password-text').textContent = s.password ? 'Only those who know the password can use this page. The user name is igotek. If you forget the password, hold the button BOOT on the board for five seconds' + (s.board === 'super-mini' ? '.' : ', or put an empty file called remove-password on the SD card.') :
+    'Everybody in your Wi-Fi can use this page, unless you set a password.'
   $('about').textContent = ''
   for (const [k, v] of Object.entries(rows)) {
     const t = document.createElement('dt'), d = document.createElement('dd')
@@ -780,6 +788,18 @@ $('naming').onsubmit = e => {
     } else { show(s); await about() }
   })
 }
+
+async function lock(password) {
+  const s = await post('password', {password})
+  $('password').value = ''
+  if (!password) { note('The password is removed.'); show(s); return about() }
+  note('Saved. Now your browser asks for it. The user name is igotek.', true)
+  locked = true
+  await new Promise(r => setTimeout(r, 4000))
+  location.reload()
+}
+$('locking').onsubmit = e => { e.preventDefault(); if ($('password').value) act(() => lock($('password').value)) }
+$('unlock').onclick = () => act(() => lock(''))
 
 function showUpdates(s) {
   const u = s.update, g = s.gotek && s.gotek.connected && s.gotek
@@ -859,6 +879,7 @@ $('update').onchange = e => {
 
 let failures = 0
 async function poll() {
+  if (locked) return
   if (!busy) {
     try {
       const s = await (await call('state')).json()

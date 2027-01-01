@@ -16,6 +16,9 @@ struct WebCalls {
     std::function<void(const std::function<void()> &)> run;
     std::function<void()> prepare_restart;     // in that task
     std::function<void(bool)> set_gel;
+    // The password, as WebLogin keeps it, or nothing
+    std::string login_key;
+    std::function<void(const std::string &)> save_login_key;
     Library &library;
     Card &card;
     DiskService &disks;
@@ -28,5 +31,8 @@ struct WebCalls {
 };
 
 void start_web_server(WebCalls calls);
+// For those who forgot it
+bool web_has_password();
+void remove_web_password();
 
 }  // namespace igotek

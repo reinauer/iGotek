@@ -5,15 +5,21 @@
 #include <memory>
 #include <string_view>
 
+#include <netinet/in.h>
+#include <sys/socket.h>
+
 #include "cJSON.h"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_log.h"
+#include "esp_random.h"
+#include "esp_rom_md5.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "igotek/firmware_writer.h"
 #include "igotek/log_buffer.h"
 #include "igotek/online_update.h"
+#include "igotek/web_login.h"
 #include "igotek/wifi.h"
 #include "miniz.h"
 
@@ -28,6 +34,24 @@ constexpr size_t kPiece = 8192;        // of an upload
 constexpr size_t kMaxText = 2048;
 
 WebCalls *web;
+
+std::string hex(const uint8_t *data, size_t length) {
+    std::string out;
+    for (size_t i = 0; i < length; i++) out += "0123456789abcdef"[data[i] >> 4], out += "0123456789abcdef"[data[i] & 15];
+    return out;
+}
+WebLogin login([](const std::string &text) {
+    md5_context_t md5;
+    uint8_t digest[ESP_ROM_MD5_DIGEST_LEN];
+    esp_rom_md5_init(&md5);
+    esp_rom_md5_update(&md5, text.data(), text.size());
+    esp_rom_md5_final(digest, &md5);
+    return hex(digest, sizeof(digest));
+}, [] {
+    uint8_t number[16];
+    esp_fill_random(number, sizeof(number));
+    return hex(number, sizeof(number));
+});
 
 using Json = std::unique_ptr<cJSON, decltype(&cJSON_Delete)>;
 Json object() { return {cJSON_CreateObject(), cJSON_Delete}; }
@@ -71,6 +95,31 @@ bool allowed(httpd_req_t *r) {
                     (r->method == HTTP_GET || !header(r, "X-iGotek").empty());
     if (!ok) fail(r, "403 Forbidden", "Not allowed");
     return ok;
+}
+
+// Whoever is in iGotek's own network, to choose the Wi-Fi
+bool in_setup(httpd_req_t *r) {
+    sockaddr_in6 ours = {};
+    socklen_t length = sizeof(ours);
+    if (getsockname(httpd_req_to_sockfd(r), (sockaddr *)&ours, &length) != 0) return false;
+    uint32_t address;
+    if (ours.sin6_family == AF_INET6) std::memcpy(&address, (const uint8_t *)&ours.sin6_addr + 12, 4);
+    else address = ((const sockaddr_in *)&ours)->sin_addr.s_addr;
+    return ntohl(address) == 0xc0a80401;     // 192.168.4.1
+}
+
+// False: has asked for the password
+bool logged_in(httpd_req_t *r) {
+    if (!login.needed()) return true;
+    const std::string given = header(r, "Authorization");
+    const auto answer = login.check(http_method_str((http_method)r->method), r->uri, given);
+    if (answer == WebLogin::Answer::kYes) return true;
+    if (answer == WebLogin::Answer::kNo && !given.empty()) ESP_LOGW(kTag, "Somebody came with a wrong password");
+    const std::string challenge = login.challenge(answer);
+    httpd_resp_set_hdr(r, "WWW-Authenticate", challenge.c_str());
+    httpd_resp_set_type(r, "text/plain; charset=utf-8");
+    fail(r, "401 Unauthorized", "iGotek has a password. The user name is igotek");
+    return false;
 }
 
 std::string query(httpd_req_t *r, const char *key) {
@@ -143,6 +192,7 @@ Json state_json() {
     add(j.get(), "board", web->board);
     add(j.get(), "screen", (bool)web->read_screen);
     add(j.get(), "style", v.gel ? "gel" : "amiga");
+    add(j.get(), "password", login.needed());
     add(j.get(), "uptime", (double)(esp_timer_get_time() / 1000000));
     add(j.get(), "reset_reason", (double)esp_reset_reason());
     add(j.get(), "free_memory", (double)esp_get_free_internal_heap_size());
@@ -634,6 +684,19 @@ esp_err_t post_style(httpd_req_t *r) {
     return send(r, state_json());
 }
 
+// {"password": "..."}, or an empty one for none
+esp_err_t post_password(httpd_req_t *r) {
+    const Json json = body(r);
+    if (!cJSON_IsString(cJSON_GetObjectItemCaseSensitive(json.get(), "password"))) return fail(r, "400 Bad Request", "No password");
+    const std::string password = field(json, "password");
+    if (const char *problem = password.empty() ? nullptr : WebLogin::problem(password)) return fail(r, "400 Bad Request", problem);
+    const std::string key = password.empty() ? "" : login.key(password);
+    web->run([&] { web->save_login_key(key); });
+    login.set_key(key);
+    ESP_LOGI(kTag, "The web page has %s password now", key.empty() ? "no" : "a");
+    return send(r, state_json());
+}
+
 esp_err_t get_page(httpd_req_t *r) {
     const NetworkState n = wifi_state();
     // Whatever address a phone tries in our network, it ends up here
@@ -645,10 +708,11 @@ esp_err_t get_page(httpd_req_t *r) {
     }
     const std::string path = std::string(r->uri).substr(0, std::strcspn(r->uri, "?"));
     if (path != "/") return httpd_resp_send_404(r);
+    const bool setup = n.mode == NetworkState::Mode::kSetup || host == "192.168.4.1";
+    if (!setup && !logged_in(r)) return ESP_FAIL;
     httpd_resp_set_type(r, "text/html; charset=utf-8");
     httpd_resp_set_hdr(r, "Cache-Control", "no-cache");
     httpd_resp_set_hdr(r, "X-Frame-Options", "DENY");
-    const bool setup = n.mode == NetworkState::Mode::kSetup || host == "192.168.4.1";
     const char *const html = setup ? setup_html : index_html;
     if (!web->view().gel) return httpd_resp_sendstr(r, html);
     // Says so at the start, or it would look like AmigaOS for a moment
@@ -662,27 +726,30 @@ struct Route {
     const char *path;
     httpd_method_t method;
     esp_err_t (*handler)(httpd_req_t *);
+    bool for_setup = false;            // needs no password there
 };
 constexpr Route kRoutes[] = {
-    {"/api/v1/state", HTTP_GET, get_state},       {"/api/v1/folder", HTTP_GET, get_folder},
+    {"/api/v1/state", HTTP_GET, get_state, true},       {"/api/v1/folder", HTTP_GET, get_folder},
     {"/api/v1/insert", HTTP_POST, post_insert},   {"/api/v1/step", HTTP_POST, post_step},
     {"/api/v1/eject", HTTP_POST, post_eject},     {"/api/v1/file", HTTP_POST, post_file},
     {"/api/v1/favorites", HTTP_GET, get_favorites}, {"/api/v1/recent", HTTP_GET, get_recent},
     {"/api/v1/search", HTTP_GET, get_search},     {"/api/v1/favorite", HTTP_POST, post_favorite},
     {"/api/v1/restore", HTTP_POST, post_restore}, {"/api/v1/cover", HTTP_GET, get_cover},
     {"/api/v1/log", HTTP_GET, get_log},           {"/api/v1/restart", HTTP_POST, post_restart},
-    {"/api/v1/update", HTTP_POST, post_update},   {"/api/v1/networks", HTTP_GET, get_networks},
-    {"/api/v1/network", HTTP_POST, post_network}, {"/api/v1/setup", HTTP_POST, post_setup},
+    {"/api/v1/update", HTTP_POST, post_update},   {"/api/v1/networks", HTTP_GET, get_networks, true},
+    {"/api/v1/network", HTTP_POST, post_network, true}, {"/api/v1/setup", HTTP_POST, post_setup},
     {"/api/v1/gotek-update", HTTP_POST, post_gotek_update}, {"/api/v1/online-update", HTTP_POST, post_online_update},
     {"/api/v1/gotek-settings", HTTP_POST, post_gotek_settings}, {"/api/v1/disk", HTTP_GET, get_disk},
     {"/api/v1/screen", HTTP_GET, get_screen},      {"/api/v1/touch", HTTP_POST, post_touch},
     {"/api/v1/name", HTTP_POST, post_name},        {"/api/v1/style", HTTP_POST, post_style},
+    {"/api/v1/password", HTTP_POST, post_password},
 };
 
 }  // namespace
 
 void start_web_server(WebCalls calls) {
     web = new WebCalls(std::move(calls));
+    login.set_key(web->login_key);
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.stack_size = 12288;
     config.max_uri_handlers = std::size(kRoutes) + 1;
@@ -695,12 +762,21 @@ void start_web_server(WebCalls calls) {
     }
     for (const Route &route : kRoutes) {
         const httpd_uri_t uri = {route.path, route.method, [](httpd_req_t *r) {
-            return allowed(r) ? ((const Route *)r->user_ctx)->handler(r) : ESP_FAIL;
+            const Route &route = *(const Route *)r->user_ctx;
+            return allowed(r) && ((route.for_setup && in_setup(r)) || logged_in(r)) ? route.handler(r) : ESP_FAIL;
         }, (void *)&route};
         httpd_register_uri_handler(server, &uri);
     }
     const httpd_uri_t page = {"/*", HTTP_GET, get_page, nullptr};
     httpd_register_uri_handler(server, &page);
+}
+
+bool web_has_password() { return login.needed(); }
+
+void remove_web_password() {
+    web->save_login_key("");
+    login.set_key("");
+    ESP_LOGW(kTag, "The password of the web page is removed");
 }
 
 }  // namespace igotek
