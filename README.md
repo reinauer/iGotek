@@ -54,6 +54,11 @@ To choose another Wi-Fi, use Settings on the touch screen or Device on the page.
 Both can look like AmigaOS, or as if they were made of gel. This is called Style, in
 the same two places.
 
+<p>
+<img src="images/display-gel.png" width="49%" alt="The touch screen in the Gel style">
+<img src="images/web-gel.png" width="49%" alt="The web page in the Gel style">
+</p>
+
 ## Disks
 
 iGotek shows the folders of the SD card as they are. One tap inserts a disk. All
