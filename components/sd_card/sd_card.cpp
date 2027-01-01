@@ -65,7 +65,8 @@ Card::State SdCard::check() {
     for (const char *tag : {"sdmmc_common", "sdmmc_sd", "sdmmc_init", "sdmmc_req", "vfs_fat_sdmmc", "sdmmc_periph"})
         esp_log_level_set(tag, ESP_LOG_NONE);
     sdmmc_host_t host = SDMMC_HOST_DEFAULT();
-    host.flags = SDMMC_HOST_FLAG_1BIT;
+    // Not the others: one of them says how to close the slot, or there is no second card
+    host.flags &= ~(SDMMC_HOST_FLAG_4BIT | SDMMC_HOST_FLAG_8BIT | SDMMC_HOST_FLAG_DDR);
     sdmmc_slot_config_t slot = SDMMC_SLOT_CONFIG_DEFAULT();
     slot.width = 1;
     slot.clk = GPIO_NUM_12;
@@ -75,9 +76,14 @@ Card::State SdCard::check() {
     esp_vfs_fat_sdmmc_mount_config_t config = {};
     config.max_files = kMaxOpenFiles;
     const esp_err_t error = esp_vfs_fat_sdmmc_mount(kFolder, &host, &slot, &config, &card);
+    static esp_err_t last_error;
+    if (error != last_error && error != ESP_OK && error != ESP_ERR_TIMEOUT)
+        ESP_LOGW("card", "The card cannot be read: %s", error == ESP_FAIL ? "neither FAT32 nor exFAT" : esp_err_to_name(error));
+    last_error = error;
     if (error != ESP_OK) {
         card = nullptr;
-        return error == ESP_FAIL ? State::kUnreadable : State::kMissing;
+        // Without a card nobody answers
+        return error == ESP_ERR_TIMEOUT ? State::kMissing : State::kUnreadable;
     }
     const BYTE number = ff_diskio_get_pdrv_card(card);
     read_ahead(number);
