@@ -49,23 +49,28 @@ h3 { margin: 28px 0 8px; font-size: 18px }
 #letters span { flex: 1; display: flex; align-items: center; justify-content: center; min-height: 0; font-size: 13px; line-height: 1; font-weight: 600 }
 #letters .none { opacity: .4 }
 #letters .now { background: #68b }
-#views button { background: none; box-shadow: none; padding: 0 12px 0 0 }
-#views button[aria-current=true] { text-decoration: underline; text-underline-offset: 6px }
+.views button { background: none; box-shadow: none; padding: 0 12px 0 0 }
+.views button[aria-current=true] { text-decoration: underline; text-underline-offset: 6px }
 #search { flex: 1 1 200px; min-width: 0; min-height: 44px; padding: 0 12px; border: 0; border-radius: 0; background: #fff; color: #000; font: inherit; box-shadow: inset 1px 1px #000, inset -1px -1px #fff }
 #drive .actions { margin: 0 }
 .icon { flex: none; width: 22px; height: 22px; border: 1px solid #000; background: linear-gradient(#f6f6f4, #f6f6f4) 50% 0/10px 7px no-repeat, linear-gradient(#f6f6f4, #f6f6f4) 50% 100%/14px 9px no-repeat, var(--c) }
 .folder { height: 16px; background: #68b }
 #note { position: sticky; bottom: 0; padding: 14px max(5vw, 16px); background: #fff; font-weight: 600 }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 24px; margin: 0 } dt { font-weight: 600 } dd { margin: 0; overflow-wrap: anywhere }
-pre { max-height: 50vh; overflow: auto; padding: 12px; background: #fff; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere }
+pre { min-height: 200px; max-height: 70vh; margin: 0; overflow: auto; padding: 12px; background: #fff; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere }
 #picture { display: block; max-width: 100%; height: auto; border: 1px solid #000; cursor: pointer; touch-action: none; user-select: none; -webkit-user-select: none }
 .option { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; min-height: 48px; max-width: 640px }
 .option > span { flex: 1 1 220px }
-select, #name, .option input:not([type=checkbox]) { flex: 0 1 280px; width: 280px; min-height: 40px; padding: 0 10px; border: 0; border-radius: 0; background: #fff; color: #000; font: inherit; box-shadow: inset 1px 1px #000, inset -1px -1px #fff }
+select, #name, #password, .option input:not([type=checkbox]) { flex: 0 1 280px; width: 280px; min-height: 40px; padding: 0 10px; border: 0; border-radius: 0; background: #fff; color: #000; font: inherit; box-shadow: inset 1px 1px #000, inset -1px -1px #fff }
 .option input[type=range] { padding: 0; background: none; box-shadow: none; accent-color: #23418c }
 input[type=checkbox] { width: 24px; height: 24px; margin: 0; accent-color: #23418c }
 .option :disabled { opacity: .5 }
 summary { min-height: 44px; margin-top: 20px; font-size: 18px; font-weight: 600; cursor: pointer }
+/* Beside each other if there is room */
+.pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(400px, 100%), 1fr)); gap: 24px 48px; max-width: 1100px }
+.pair h3:first-child { margin-top: 0 }
+#device .views { margin-bottom: 20px }
+#device #name, #device #password { flex: 1 1 180px; width: 0; max-width: 280px }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; margin-bottom: 12px }
 #save-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 24px }
 #progress { position: sticky; bottom: 0; padding: 14px max(5vw, 16px) 26px; background: #aaa; border-top: 1px solid #000; box-shadow: inset 0 1px #fff; font-weight: 600 }
@@ -91,13 +96,13 @@ summary { min-height: 44px; margin-top: 20px; font-size: 18px; font-weight: 600;
 .gel #previous, .gel #next, .gel #up { width: 44px; padding: 0; font-size: 22px }
 /* Buttons of which one is chosen stick together */
 .gel nav { gap: 0 }
-.gel #views button { background: var(--gray); box-shadow: 0 1px 2px #0006, 0 1px #fffb }
-.gel #views button[aria-current=true] { background: var(--blue) }
-.gel nav button, .gel #views button { min-height: 40px; margin: 0 0 0 -1px; padding: 0 16px; border-radius: 0; text-decoration: none }
-.gel nav button:first-child, .gel #views button:first-child { margin: 0; border-radius: 20px 0 0 20px }
-.gel nav button:last-child, .gel #views button:nth-child(3) { border-radius: 0 20px 20px 0 }
-.gel #views { column-gap: 16px }
-.gel #views button + button { margin-left: -17px }
+.gel .views button { background: var(--gray); box-shadow: 0 1px 2px #0006, 0 1px #fffb }
+.gel .views button[aria-current=true] { background: var(--blue) }
+.gel nav button, .gel .views button { min-height: 40px; margin: 0 0 0 -1px; padding: 0 16px; border-radius: 0; text-decoration: none }
+.gel nav button:first-child, .gel .views button:first-child { margin: 0; border-radius: 20px 0 0 20px }
+.gel nav button:last-child, .gel .views button:nth-child(3) { border-radius: 0 20px 20px 0 }
+.gel .views { column-gap: 16px }
+.gel .views button + button { margin-left: -17px }
 .gel #drive { border-color: #7c7c7c; box-shadow: 0 1px #fffc }
 .gel h1 { text-shadow: 0 1px #fffa }
 .gel #bar { height: 22px; padding: 3px; border-radius: 11px; background: linear-gradient(#777, #c4c4c4); box-shadow: inset 0 2px 4px #0009, 0 1px #fff }
@@ -112,8 +117,8 @@ summary { min-height: 44px; margin-top: 20px; font-size: 18px; font-weight: 600;
 .gel .row:hover { background: #d5e1f5 }
 .gel .icon { width: 26px; height: 26px; border-color: #0009; border-radius: 4px; background: linear-gradient(#fff9, #fff0) 0 0/100% 45% no-repeat, linear-gradient(90deg, #f4f4f4, #b9bec8, #eef0f3) 50% 0/12px 8px no-repeat, linear-gradient(#fbfbfa, #fbfbfa) 50% 100%/16px 12px no-repeat, linear-gradient(#fff3, #0004), var(--c) }
 .gel .folder { height: 19px; border-color: #14275a; background: linear-gradient(#a9c6f5, #3a62b4) }
-.gel #search, .gel #name, .gel .option input:not([type=checkbox], [type=range]), .gel select { border: 1px solid #6b7690; border-radius: 22px; padding: 0 16px; background-color: #fff; color: #10182a; box-shadow: var(--paper) }
-.gel .option select { appearance: none; padding-right: 48px; border-color: #6e6e6e; font-weight: 600; text-overflow: ellipsis; box-shadow: 0 1px 2px #0005;
+.gel #search, .gel #name, .gel #password, .gel .option input:not([type=checkbox], [type=range]), .gel select { border: 1px solid #6b7690; border-radius: 22px; padding: 0 16px; background-color: #fff; color: #10182a; box-shadow: var(--paper) }
+.gel select { appearance: none; padding-right: 48px; border-color: #6e6e6e; font-weight: 600; text-overflow: ellipsis; box-shadow: 0 1px 2px #0005;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 38 40' fill='none' stroke='%23fff' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M14 17l5-5 5 5M14 23l5 5 5-5'/%3E%3C/svg%3E") 100% 0/38px 100% no-repeat, linear-gradient(#fff6, #fff1) 100% 0/38px 46% no-repeat, linear-gradient(#426ab6, #23418c 55%, #4f7bcb) 100% 0/38px 100% no-repeat, var(--gray) }
 .gel input[type=checkbox] { appearance: none; position: relative; width: 62px; height: 32px; border: 1px solid #55607a; border-radius: 16px; background: linear-gradient(#8a8a8a, #cfcfcf); box-shadow: inset 0 2px 4px #0007; cursor: pointer }
 .gel input[type=checkbox]:checked { background: linear-gradient(#23418c, #5c8ee0) }
@@ -146,7 +151,7 @@ summary { min-height: 44px; margin-top: 20px; font-size: 18px; font-weight: 600;
   <div class="actions"><button id="favorite" aria-pressed="false" hidden></button><button id="restore" hidden>Restore original</button><button id="eject" hidden>Eject</button></div>
 </section>
 <main id="library">
-  <div class="head" id="views"><button id="view-card" aria-current="true">SD card</button><button id="view-favorites">Favorites</button><button id="view-recent">Recent</button>
+  <div class="head views" id="views"><button id="view-card" aria-current="true">SD card</button><button id="view-favorites">Favorites</button><button id="view-recent">Recent</button>
     <input id="search" type="search" placeholder="Search the card" aria-label="Search the card" autocapitalize="off" autocomplete="off" spellcheck="false"></div>
   <div class="head"><button id="up" hidden aria-label="Up one folder">‹</button><h2 id="folder">SD card</h2>
     <a class="button" id="download" href="/api/v1/disk" hidden>Download</a>
@@ -163,29 +168,47 @@ summary { min-height: 44px; margin-top: 20px; font-size: 18px; font-weight: 600;
   </form>
 </main>
 <main id="device" hidden>
-  <h2>Device</h2>
-  <h3>About</h3><dl id="about"></dl>
-  <h3>Name</h3>
-  <form id="naming" class="actions"><input id="name" maxlength="32" aria-label="Name of this iGotek" autocomplete="off" spellcheck="false"><button>Save</button></form>
-  <p>Tells several of them apart, for example “Amiga 4000”. It is also the address of this page.</p>
-  <h3>Style</h3>
-  <label class="option"><span id="style-text">Of this page</span><select id="style"><option value="amiga">AmigaOS</option><option value="gel">Gel</option></select></label>
-  <div id="screen" hidden><h3>Screen</h3><img id="picture" draggable="false" alt="What the screen of iGotek shows now"><p>Click it like you tap the real one. Only install mode needs a finger there.</p></div>
-  <h3>Updates</h3>
-  <p id="updates"></p>
-  <p id="waiting" hidden></p>
-  <div class="actions"><button id="update-igotek" hidden></button><button id="update-gotek" hidden></button><button id="other-gotek" hidden>Put our FlashFloppy on the Gotek</button><button id="look">Look for updates</button>
-    <label class="button">Install from a file<input id="update" type="file" accept=".bin"></label></div>
-  <label class="option"><span>Experimental builds: newer than the release, but hardly tested</span><input id="test-versions" type="checkbox"></label>
-  <h3>Password</h3>
-  <p id="password-text"></p>
-  <form id="locking" class="actions"><input id="password" maxlength="64" aria-label="New password" placeholder="New password" autocomplete="off" autocapitalize="off" spellcheck="false"><button>Save</button><button id="unlock" type="button">Remove</button></form>
-  <h3>Wi-Fi</h3>
-  <p>Opens iGotek's own network, so that you can choose another Wi-Fi.</p>
-  <button id="setup">Set up Wi-Fi</button>
-  <h3>Messages</h3>
-  <button id="reload">Refresh</button>
-  <pre id="log"></pre>
+  <div class="head views"><button id="device-about" aria-current="true">About</button><button id="device-settings">Settings</button><button id="device-messages">Messages</button></div>
+  <section id="about-page" class="pair">
+    <div>
+      <dl id="about"></dl>
+      <h3>Updates</h3>
+      <p id="updates"></p>
+      <p id="waiting" hidden></p>
+      <div class="actions"><button id="update-igotek" hidden></button><button id="update-gotek" hidden></button><button id="other-gotek" hidden>Put our FlashFloppy on the Gotek</button><button id="look">Look for updates</button>
+        <label class="button">Install from a file<input id="update" type="file" accept=".bin"></label></div>
+      <label class="option"><span>Experimental builds: newer than the release, but hardly tested</span><input id="test-versions" type="checkbox"></label>
+    </div>
+    <div id="screen" hidden><img id="picture" draggable="false" alt="What the screen of iGotek shows now"><p>The screen of iGotek. Click it like you tap the real one. Only install mode needs a finger there.</p></div>
+  </section>
+  <section id="settings-page" hidden>
+    <div class="pair">
+      <div>
+        <h3>Name</h3>
+        <form id="naming" class="actions"><input id="name" maxlength="32" aria-label="Name of this iGotek" autocomplete="off" spellcheck="false"><button>Save</button></form>
+        <p>Tells several of them apart, for example “Amiga 4000”. It is also the address of this page.</p>
+      </div>
+      <div>
+        <h3>Password</h3>
+        <form id="locking" class="actions"><input id="password" maxlength="64" aria-label="New password" placeholder="New password" autocomplete="off" autocapitalize="off" spellcheck="false"><button>Save</button><button id="unlock" type="button">Remove</button></form>
+        <p id="password-text"></p>
+      </div>
+      <div>
+        <h3>Style</h3>
+        <label class="actions"><select id="style"><option value="amiga">AmigaOS</option><option value="gel">Gel</option></select></label>
+        <p id="style-text">Of this page</p>
+      </div>
+      <div>
+        <h3>Wi-Fi</h3>
+        <div class="actions"><button id="setup">Set up Wi-Fi</button></div>
+        <p>Opens iGotek's own network, so that you can choose another Wi-Fi.</p>
+      </div>
+    </div>
+  </section>
+  <section id="messages-page" hidden>
+    <div class="actions"><button id="reload">Refresh</button></div>
+    <pre id="log"></pre>
+  </section>
 </main>
 <div id="progress" hidden><p><span id="doing"></span><span id="percent"></span></p><div id="gel" role="progressbar" aria-labelledby="doing" aria-valuemin="0" aria-valuemax="100"><i></i></div></div>
 <div id="note" role="status" hidden></div>
@@ -574,6 +597,14 @@ function page(name) {
   if (name === 'gotek') act(async () => showOptions((await (await call('state')).json()).gotek))
   if (name === 'device') { act(about); watch() }
 }
+for (const n of ['about', 'settings', 'messages']) $('device-' + n).onclick = () => {
+  for (const o of ['about', 'settings', 'messages']) {
+    $(o + '-page').hidden = o !== n
+    $('device-' + o).setAttribute('aria-current', o === n)
+  }
+  act(about)
+  watch()
+}
 
 // Settings of the Gotek: options of FF.CFG, with their names there. What it can
 // be is a list of [value, text], a range of numbers, or 'yes' for yes and no
@@ -723,7 +754,7 @@ let watching
 function watch(delay = 0) {
   clearTimeout(watching)
   watching = setTimeout(() => {
-    if ($('device').hidden) return
+    if ($('device').hidden || $('about-page').hidden) return
     if (document.hidden || busy || !state || !state.screen) return watch(500)
     $('screen').hidden = false
     $('picture').src = api + 'screen?' + Date.now()
@@ -763,7 +794,7 @@ async function about() {
   $('name').value = s.network.device
   $('name').placeholder = s.network.host
   $('unlock').hidden = !s.password
-  $('password-text').textContent = s.password ? 'Only those who know the password can use this page. The user name is igotek. If you forget the password, hold the button BOOT on the board for five seconds' + (s.board === 'super-mini' ? '.' : ', or put an empty file called remove-password on the SD card.') :
+  $('password-text').textContent = s.password ? 'Only those who know it can use this page. The user name is igotek. If you forget the password, hold the button BOOT on the board for five seconds' + (s.board === 'super-mini' ? '.' : ', or put an empty file called remove-password on the SD card.') :
     'Everybody in your Wi-Fi can use this page, unless you set a password.'
   $('about').textContent = ''
   for (const [k, v] of Object.entries(rows)) {
@@ -771,6 +802,7 @@ async function about() {
     t.textContent = k; d.textContent = v
     $('about').append(t, d)
   }
+  if ($('messages-page').hidden) return
   $('log').textContent = await (await call('log')).text()
   $('log').scrollTop = $('log').scrollHeight
 }
