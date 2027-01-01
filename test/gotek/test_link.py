@@ -69,7 +69,8 @@ def test_track_display():
     end = g.run()
     assert end == 'done', (end, seen)
     head, settings = decode(g, path)
-    assert head.startswith('version ig-test chip STM32F105 track 79 side 1 error 0'), head
+    chip = 'STM32F105' if RAM == 64 else 'AT32F415'
+    assert head.startswith(f'version ig-test chip {chip} track 79 side 1 error 0'), head
     assert settings == factory_defaults(), set(settings.items()) ^ set(factory_defaults().items())
     return 'track display, and factory settings as in FF.CFG'
 
