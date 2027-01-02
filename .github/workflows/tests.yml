@@ -7,23 +7,23 @@ jobs:
   host:
     runs-on: ubuntu-24.04
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
     - run: cmake -S test/host -B build-host && cmake --build build-host -j4
     - run: ctest --test-dir build-host --output-on-failure
   screen:
     runs-on: ubuntu-24.04
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
     - run: cmake -S test/screen -B build-screen && cmake --build build-screen -j4
     - run: mkdir -p screens/gel && build-screen/screens screens && build-screen/screens screens/gel gel
-    - uses: actions/upload-artifact@v6
+    - uses: actions/upload-artifact@v7
       with:
         name: screens
         path: screens
   gotek:
     runs-on: ubuntu-26.04
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
     - run: |
         sudo apt update
         sudo apt -y install git cmake g++ gcc-arm-none-eabi python3-pip srecord
@@ -31,7 +31,7 @@ jobs:
     - run: cmake -S test/host -B build-host && cmake --build build-host -j4 --target stick_tool
     - run: test/gotek/run.sh build-host/_deps/flashfloppy-src build-host/stick_tool build-gotek
     - run: installer/make_gotek.sh build-host/_deps/flashfloppy-src build-gotek-update build-flashfloppy
-    - uses: actions/upload-artifact@v6
+    - uses: actions/upload-artifact@v7
       with:
         name: flashfloppy
         path: build-flashfloppy
@@ -42,12 +42,12 @@ jobs:
       matrix:
         board: [super-mini, jc3248]
     steps:
-    - uses: actions/checkout@v6
+    - uses: actions/checkout@v7
     # Else git refuses to tell the version, as the files belong to another user
     - run: git config --global --add safe.directory '*'
     - shell: bash
       run: . $IDF_PATH/export.sh && ./build.sh ${{ matrix.board }}
-    - uses: actions/upload-artifact@v6
+    - uses: actions/upload-artifact@v7
       with:
         name: igotek-${{ matrix.board }}
         path: |
@@ -67,16 +67,16 @@ jobs:
       name: github-pages
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
-    - uses: actions/checkout@v6
-    - uses: actions/download-artifact@v6
+    - uses: actions/checkout@v7
+    - uses: actions/download-artifact@v8
       with:
         name: igotek-jc3248
         path: build-jc3248
-    - uses: actions/download-artifact@v6
+    - uses: actions/download-artifact@v8
       with:
         name: igotek-super-mini
         path: build-super-mini
-    - uses: actions/download-artifact@v6
+    - uses: actions/download-artifact@v8
       with:
         name: flashfloppy
         path: build-flashfloppy
@@ -89,11 +89,11 @@ jobs:
         installer/make.py --same-version --release build-release $newer
       env:
         GH_TOKEN: ${{ github.token }}
-    - uses: actions/upload-pages-artifact@v4
+    - uses: actions/upload-pages-artifact@v5
       with:
         path: build-installer
     - id: deploy
-      uses: actions/deploy-pages@v4
+      uses: actions/deploy-pages@v5
   # A version tag such as v1.0 makes a draft. iGotek finds it once it is published.
   release:
     needs: [host, screen, gotek, firmware]
@@ -102,16 +102,16 @@ jobs:
     permissions:
       contents: write
     steps:
-    - uses: actions/checkout@v6
-    - uses: actions/download-artifact@v6
+    - uses: actions/checkout@v7
+    - uses: actions/download-artifact@v8
       with:
         name: igotek-jc3248
         path: build-jc3248
-    - uses: actions/download-artifact@v6
+    - uses: actions/download-artifact@v8
       with:
         name: igotek-super-mini
         path: build-super-mini
-    - uses: actions/download-artifact@v6
+    - uses: actions/download-artifact@v8
       with:
         name: flashfloppy
         path: build-flashfloppy
