@@ -571,7 +571,8 @@ void Library::publish(const Job &job, bool complete, bool failed) {
     auto folder = std::make_shared<Folder>();
     folder->path = job.path;
     folder->files = job.files;
-    folder->failed = failed;
+    folder->failed = failed && job.files.empty();
+    folder->cut_off = failed && !job.files.empty();
     folder->reading = !complete;
     if (job.what != Job::What::kLoad) folder->files.sort();
     folder->make_rows();
@@ -678,7 +679,7 @@ void Library::work(Job &job) {
             job.in_silence = true;
             return;
         }
-        publish(job, true, failed && job.files.empty());
+        publish(job, true, failed);
         if (!failed && job.files.size() >= kLarge) {
             checked_.push_back(job.path);
             saving_ = std::make_unique<Saving>(Saving{.folder = known(job.path)->folder, .print = job.print, .file = nullptr});

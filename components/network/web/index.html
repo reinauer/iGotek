@@ -157,6 +157,7 @@ summary { min-height: 44px; margin-top: 20px; font-size: 18px; font-weight: 600;
   <div class="head"><button id="up" hidden aria-label="Up one folder">‹</button><h2 id="folder">SD card</h2>
     <a class="button" id="download" href="/api/v1/disk" hidden>Download</a>
     <label class="button" id="add"><span>Add disks</span><input id="files" type="file" multiple accept=".adf,.hfe,.dsk,.img,.ima,.st,.zip"></label></div>
+  <p id="cut-off" role="status" hidden>The card cannot be read to the end of this folder, so some disks are missing here. Check the card on a computer.</p>
   <div id="shelf"><div id="list"></div><div id="letters" aria-hidden="true" hidden></div></div>
   <p id="kept" hidden></p>
 </main>
@@ -383,7 +384,8 @@ const source = () => view === 'card' ? 'folder?path=' + encodeURIComponent(folde
 const place = () => [view, folder, game, all].join('\n')
 const ask = async (what, part, top) => (await call(`${what}&from=${part * PART}&count=${PART}` + (top ? '&top=' + encodeURIComponent(top) : ''))).json()
 
-function heading(complete) {
+function heading(complete, cutOff) {
+  $('cut-off').hidden = !cutOff
   const name = view === 'favorites' ? 'Favorites' : view === 'recent' ? 'Recent disks' : view === 'search' ? 'Search' : game || (folder ? folder.slice(folder.lastIndexOf('/') + 1) : 'SD card')
   $('folder').textContent = complete || view === 'search' ? name : `Reading ${name}…`
   $('up').hidden = !folder && !game || view !== 'card'
@@ -448,7 +450,7 @@ async function renew(what) {
   const row = !was.letter && scrollY && all.find(r => r.getBoundingClientRect().bottom > 0), y = row && row.getBoundingClientRect().top
   const r = await ask(what, 0, row && y < line ? row.dataset.game : '')
   if (what !== source() || view !== 'card' || was !== shown) return true
-  heading(r.complete)
+  heading(r.complete, r.cut_off)
   if (!r.total) { if (r.complete) empty('No disks here.') }
   else if (r.total !== shown.total) {
     const before = scrollY
@@ -524,7 +526,7 @@ async function open(path, title = '', files = false) {
     return empty(state.card === 'missing' ? 'No SD card.' : 'This SD card cannot be read. It must be formatted as FAT32 or exFAT.')
   }
   const what = source(), again = what === shown.what, r = await ask(what, 0)
-  heading(r.complete)
+  heading(r.complete, r.cut_off)
   if (!r.total) empty(view === 'favorites' ? 'Insert a disk and click its star.' : view === 'recent' ? 'Nothing was in the drive yet.' :
     !r.complete ? 'Reading…' : view === 'search' ? 'Nothing found.' : 'No disks here.')
   else {

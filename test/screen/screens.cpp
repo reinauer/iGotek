@@ -277,6 +277,11 @@ int main(int argc, char **argv) {
     v.library.folder = reading;
     screen.update(v);
     save(out + "/reading.ppm");
+    auto cut = std::make_shared<Folder>(*more);
+    cut->cut_off = true;
+    v.library.folder = cut;
+    screen.update(v);
+    save(out + "/cut_off.ppm");
     v.library.folder = found;
     v.library.drive_path = "/Ça va, Łódź, Ñandú, Ærø.adf";
     v.drive = {{"Ça va, Łódź, Ñandú, Ærø.adf"}, 0};

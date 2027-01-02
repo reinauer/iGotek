@@ -135,7 +135,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         first, count, game = int(asked.get('from', ['0'])[0]), int(asked.get('count', ['100'])[0]), asked.get('top', [''])[0]
         top = next((i for i, r in enumerate(rows) if game and r.get('game') == game), 0)
         if game: first = top - top % count
-        self.out({'complete': complete, 'total': len(rows), 'from': first, 'top': top, 'letters': letters(rows) if 'path' in asked and 'game' not in asked else [], 'entries': rows[first:first + count]})
+        self.out({**({'cut_off': True} if 'path' in asked and 'cut' in sys.argv else {}), 'complete': complete, 'total': len(rows), 'from': first, 'top': top, 'letters': letters(rows) if 'path' in asked and 'game' not in asked else [], 'entries': rows[first:first + count]})
     def do_GET(self):
         url = urllib.parse.urlparse(self.path)
         asked = lambda key: urllib.parse.parse_qs(url.query).get(key, [''])[0]

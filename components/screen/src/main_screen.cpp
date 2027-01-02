@@ -467,7 +467,7 @@ void MainScreen::show_folder(const Folder *previous) {
     show(glass_, ready);
     const std::string name = folder.list == List::kFavorites ? "Favorites" : folder.list == List::kRecent ? "Recent disks"
                              : !folder.game.empty() ? folder.game : deep ? base(folder.path) : "SD card";
-    set_text(folder_, folder.list == List::kFolder && folder.reading ? ("Reading " + name + "...").c_str() : name.c_str());
+    set_text(folder_, (folder.list != List::kFolder ? name : folder.reading ? "Reading " + name + "..." : folder.cut_off ? "Only part of " + name : name).c_str());
     const int left = !deep ? 12 : gel ? kRoundWidth + 2 : 36;
     lv_obj_align(folder_, LV_ALIGN_LEFT_MID, left, 0);
     lv_obj_set_size(folder_, list_width_ - 100 - left, 23);

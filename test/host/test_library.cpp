@@ -36,6 +36,7 @@ struct FakeCard : Card {
     State state = State::kMissing;
     std::map<std::string, std::vector<CardEntry>> folders;
     std::set<std::string> broken;
+    std::map<std::string, size_t> cut;                     // folders that end with an error after so many
     std::map<std::string, std::shared_ptr<Bytes>> files;   // those with content
     std::map<std::string, uint32_t> places;                // it was asked for
     size_t space = 100 << 20;
@@ -43,13 +44,15 @@ struct FakeCard : Card {
     struct Reader : FolderReader {
         std::vector<CardEntry> entries;
         size_t at = 0;
+        bool cut = false;
         bool next(CardEntry &e) override { return at < entries.size() ? e = entries[at++], true : false; }
-        bool failed() const override { return false; }
+        bool failed() const override { return cut && at == entries.size(); }
     };
     std::unique_ptr<FolderReader> read_folder(const std::string &path) override {
         if (!folders.count(path)) return nullptr;
         auto r = std::make_unique<Reader>();
         r->entries = folders[path];
+        if (cut.count(path)) r->entries.resize(cut[path]), r->cut = true;
         return r;
     }
     std::shared_ptr<ImageStore> open(const std::string &path, uint32_t place = 0) override {
@@ -1002,6 +1005,21 @@ static void test_large_folder() {
         CHECK(lib.view().folder->rows() == 1501 && !lib.view().folder->failed);
         CHECK(*card.files[list] != bad);
     }
+    // The card cannot be read to the end of the folder: show what there is, and say so
+    for (const size_t n : {2000, 20, 0}) {
+        card.files.erase(list);
+        card.cut["/T"] = n;
+        Library lib(card, disks);
+        lib.check_card();
+        lib.open_folder("/T");
+        while (lib.poll()) {}
+        const auto f = lib.view().folder;
+        CHECK(!f->reading && f->cut_off == (n > 0) && f->failed == !n && (f->rows() > 0) == (n > 0));
+        if (n) CHECK(f->only(f->row(f->rows() - 1).game, false).cut_off);
+        CHECK(!card.files.count(list));
+    }
+    card.cut.clear();
+    card.files[list] = std::make_shared<Bytes>(saved);
     // The search goes through it, too
     Library lib(card, disks);
     lib.check_card();

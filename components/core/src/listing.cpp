@@ -378,6 +378,7 @@ Folder Folder::only(const std::string &title, bool all) const {
     f.path = path;
     f.game = title;
     f.reading = reading;
+    f.cut_off = cut_off;
     const auto [from, count] = files.find_game(title);
     f.files = files.part(from, count);
     const auto disks = disks_of(f.files, 0, count);

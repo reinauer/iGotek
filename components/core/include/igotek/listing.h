@@ -118,6 +118,7 @@ struct Folder {
     bool all_files = false;            // of the game, not one row for each version
     bool failed = false;               // could not be read
     bool reading = false;              // there may be more
+    bool cut_off = false;              // there is more, but the card cannot be read there
     Listing files;
     std::vector<uint32_t> starts;      // of the rows, in files
     std::vector<FolderRow> found;      // instead, for lists from all over the card

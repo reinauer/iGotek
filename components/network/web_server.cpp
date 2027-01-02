@@ -291,7 +291,7 @@ esp_err_t send_rows(httpd_req_t *r, const Folder &folder) {
     httpd_resp_set_type(r, "application/json");
     httpd_resp_set_hdr(r, "Cache-Control", "no-store");
     std::string text = std::string("{\"complete\":") + (folder.reading ? "false" : "true") + ",\"total\":" + std::to_string(rows) +
-                       ",\"from\":" + std::to_string(from) + ",\"top\":" + std::to_string(top) + ",\"letters\":[";
+                       (folder.cut_off ? ",\"cut_off\":true" : "") + ",\"from\":" + std::to_string(from) + ",\"top\":" + std::to_string(top) + ",\"letters\":[";
     for (const uint32_t l : folder.letters()) text += std::to_string(l) + ",";
     if (text.back() == ',') text.pop_back();
     text += "],\"entries\":[";
